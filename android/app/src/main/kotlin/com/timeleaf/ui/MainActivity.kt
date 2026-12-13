@@ -583,7 +583,9 @@ internal fun navigateBottomTab(
     navController.navigate(tab) {
         popUpTo(Screen.Calendar) { saveState = true }
         launchSingleTop = true
-        restoreState = tab != Screen.Settings && selectedTab != tab::class
+        // Calendar is the root beneath every tab. NavController can file a stack saved
+        // above it under Calendar as well, so restoring there could reopen another tab.
+        restoreState = tab != Screen.Settings && tab != Screen.Calendar && selectedTab != tab::class
     }
 }
 

@@ -149,17 +149,15 @@ class EventRepository @Inject constructor(
     suspend fun refresh(calendarIds: List<String>, from: Instant, to: Instant): EventRangeRefreshResult {
         if (calendarIds.isEmpty()) return EventRangeRefreshResult(emptySet(), emptySet())
         val now = Instant.now()
-        // Calendars and their series masters are fetched concurrently, bounded across the whole refresh.
+        // Calendars stay sequential so a cancelled refresh stops at once; the series
+        // masters of one calendar, the bulk of the requests, are fetched concurrently.
         val requests = Semaphore(MAX_PARALLEL_REFRESH_REQUESTS)
-        val results = coroutineScope {
-            calendarIds.distinct()
-                .map { calendarId -> async { calendarId to refreshCalendar(calendarId, from, to, now, requests) } }
-                .awaitAll()
+        val refreshed = mutableSetOf<String>()
+        val failed = mutableSetOf<String>()
+        for (calendarId in calendarIds) {
+            if (refreshCalendar(calendarId, from, to, now, requests)) refreshed += calendarId else failed += calendarId
         }
-        return EventRangeRefreshResult(
-            refreshedCalendarIds = results.filter { it.second }.mapTo(mutableSetOf()) { it.first },
-            failedCalendarIds = results.filterNot { it.second }.mapTo(mutableSetOf()) { it.first },
-        )
+        return EventRangeRefreshResult(refreshed, failed)
     }
 
     /** Refreshes one calendar's window; false when the calendar or one of its series could not be fetched. */
@@ -171,7 +169,7 @@ class EventRepository @Inject constructor(
         requests: Semaphore,
     ): Boolean {
         val response = try {
-            requests.withPermit { api.getEvents(calendarId, from.toString(), to.toString()) }
+            api.getEvents(calendarId, from.toString(), to.toString())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
