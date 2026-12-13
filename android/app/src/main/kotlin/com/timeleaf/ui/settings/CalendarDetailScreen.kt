@@ -353,7 +353,7 @@ fun CalendarDetailScreen(
                     if (isOwner) {
                         if (cal != null) IconButton(onClick = {
                             val groupId = cal.groupId
-                            if (groupId != null) unsavedChangesGuard.requestLeave { navController.navigate(com.timeleaf.ui.Screen.GroupDetail.route(groupId)) }
+                            if (groupId != null) unsavedChangesGuard.requestLeave { navController.navigate(com.timeleaf.ui.Screen.GroupDetail(groupId)) }
                             else vm.openInviteDialog()
                         }) {
                             Icon(Icons.Default.Add, contentDescription = stringResource(R.string.calendar_detail_invite))

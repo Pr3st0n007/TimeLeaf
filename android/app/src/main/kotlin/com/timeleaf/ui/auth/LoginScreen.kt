@@ -172,7 +172,7 @@ fun LoginScreen(navController: NavController) {
                         Text(stringResource(R.string.login_setup_required_body), style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onTertiaryContainer)
                         Button(
-                            onClick = { navController.navigate(Screen.Setup.route) },
+                            onClick = { navController.navigate(Screen.Setup) },
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         ) { Text(stringResource(R.string.login_setup_required_action)) }
                     }
@@ -276,8 +276,8 @@ fun LoginScreen(navController: NavController) {
                                 // an already-open calendar view updates live.
                                 context.uiDeps().foregroundSync().sessionChanged()
 
-                                navController.navigate(Screen.Calendar.route) {
-                                    popUpTo(Screen.Login.route) { inclusive = true }
+                                navController.navigate(Screen.Calendar) {
+                                    popUpTo(Screen.Login) { inclusive = true }
                                 }
                             } else {
                                 Log.e("LoginScreen", "Login error: ${response.error}")
@@ -326,7 +326,7 @@ fun LoginScreen(navController: NavController) {
                         }
                         SessionStore.setServerBaseUrl(context, normalizedServerUrl)
                         serverInput = normalizedServerUrl
-                        navController.navigate(Screen.Register.route)
+                        navController.navigate(Screen.Register)
                     },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 ) {

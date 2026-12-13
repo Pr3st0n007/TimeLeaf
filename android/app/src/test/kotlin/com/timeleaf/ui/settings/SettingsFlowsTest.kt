@@ -53,6 +53,7 @@ import androidx.core.graphics.createBitmap
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.NavController
+import androidx.navigation.NavOptionsBuilder
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.auth.ThemeMode
 import com.timeleaf.data.network.ApiResponse
@@ -108,6 +109,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.io.IOException
+import kotlin.reflect.KClass
 
 /** Settings flows from issue #72: staged saves, explicit actions and leaving while a request runs. */
 @RunWith(RobolectricTestRunner::class)
@@ -257,14 +259,14 @@ class SettingsFlowsTest {
                 contentWindowInsets = WindowInsets(bottom = 24.dp),
                 bottomBar = {
                     Box(Modifier.fillMaxWidth().testTag("app-navigation")) {
-                        BottomNavigationBar(navController, "settings/profile")
+                        BottomNavigationBar(navController, Screen.Profile::class)
                     }
                 },
             ) { outerPadding ->
                 SettingsScaffold(
                     title = "Profile",
                     onBack = null,
-                    modifier = Modifier.appContentModifier(outerPadding, "settings/profile"),
+                    modifier = Modifier.appContentModifier(outerPadding, Screen.Profile::class),
                     bottomBar = {
                         SettingsSaveBar(
                             isDirty = true,
@@ -301,13 +303,13 @@ class SettingsFlowsTest {
 
     @Test
     fun nestedDetailRoutesConsumeNavigationAndImeInsetsBeforeNestedInsets() {
-        var route by mutableStateOf("settings/profile")
+        var route by mutableStateOf<KClass<out Screen>>(Screen.Profile::class)
         var bottomInset by mutableIntStateOf(24)
         val insetRoutes = listOf(
-            "settings/profile",
-            "settings/admin",
-            "calendar_detail/{calendarId}",
-            "event_detail/{eventId}",
+            Screen.Profile::class,
+            Screen.Admin::class,
+            Screen.CalendarDetail::class,
+            Screen.EventDetail::class,
         )
         content {
             Box(
@@ -332,7 +334,7 @@ class SettingsFlowsTest {
                 }
                 val bottom = compose.onNodeWithTag("nested-insets").getUnclippedBoundsInRoot().bottom
                 assertEquals(
-                    "the nested $routeValue page must not apply the $inset dp outer inset a second time",
+                    "the nested ${routeValue.simpleName} page must not apply the $inset dp outer inset a second time",
                     (800 - inset).toFloat(),
                     bottom.value,
                     0.5f,
@@ -814,7 +816,7 @@ class SettingsFlowsTest {
                     Box(Modifier.weight(1f)) {
                         SettingsScreen(navController, ThemeMode.SYSTEM)
                     }
-                    BottomNavigationBar(navController, Screen.Settings.route)
+                    BottomNavigationBar(navController, Screen.Settings::class)
                 }
             }
         }
@@ -828,7 +830,7 @@ class SettingsFlowsTest {
         compose.onNodeWithText("Profile").performScrollTo().assertIsNotEnabled()
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText("Calendar").performClick()
-        verify(exactly = 0) { navController.navigate(any<String>()) }
+        verify(exactly = 0) { navController.navigate(any<Screen>(), any<NavOptionsBuilder.() -> Unit>()) }
         io.mockk.coVerify(exactly = 1) { mutationQueue.flush() }
 
         finishFlush.complete(Unit)

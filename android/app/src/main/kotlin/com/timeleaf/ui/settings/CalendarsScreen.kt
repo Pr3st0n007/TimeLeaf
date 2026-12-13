@@ -283,7 +283,7 @@ fun CalendarsScreen(
                     titleContentColor = MaterialTheme.colorScheme.onBackground,
                 ),
                 actions = {
-                    IconButton(onClick = { unsavedChangesGuard.requestLeave { navController.navigate(Screen.People.route) } }) { Icon(Icons.Default.People, contentDescription = stringResource(R.string.settings_people_groups)) }
+                    IconButton(onClick = { unsavedChangesGuard.requestLeave { navController.navigate(Screen.People) } }) { Icon(Icons.Default.People, contentDescription = stringResource(R.string.settings_people_groups)) }
                     IconButton(onClick = { showCreateDialog = true }) {
                         Icon(
                             Icons.Default.Add,
@@ -393,7 +393,7 @@ fun CalendarsScreen(
                             calendar = cal,
                             hasPendingInvite = hasPending,
                             canDelete = cal.personalUserId == null && currentUserId != null && (cal.role == "owner" || cal.ownerId == currentUserId),
-                            onClick = { navController.navigate("calendar_detail/${cal.id}") { launchSingleTop = true } },
+                            onClick = { navController.navigate(Screen.CalendarDetail(cal.id)) { launchSingleTop = true } },
                             onDelete = { pendingDeleteCalendar = cal },
                         )
                     }

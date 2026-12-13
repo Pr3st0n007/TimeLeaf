@@ -56,8 +56,8 @@ fun SplashScreen(navController: NavController) {
         startSessionVerification(
             scope = ProcessLifecycleOwner.get().lifecycleScope,
             openCachedSession = {
-                navController.navigate(Screen.Calendar.route) {
-                    popUpTo(Screen.Splash.route) { inclusive = true }
+                navController.navigate(Screen.Calendar) {
+                    popUpTo(Screen.Splash) { inclusive = true }
                 }
             },
             verifySession = {
@@ -103,7 +103,7 @@ fun SplashScreen(navController: NavController) {
                 }
             },
             onSessionExpired = { sessionError ->
-                navController.navigate(Screen.Login.route) {
+                navController.navigate(Screen.Login) {
                     popUpTo(0) { inclusive = true }
                 }
                 navController.currentBackStackEntry

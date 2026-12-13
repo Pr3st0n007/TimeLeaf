@@ -37,6 +37,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import kotlin.reflect.KClass
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class)
@@ -48,18 +49,18 @@ class NotificationBadgeRenderingTest {
     fun `inbox shows a nonnumeric unread state only when unread notifications exist`() {
         compose.setContent {
             var unread by remember { mutableStateOf(false) }
-            var currentRoute by remember { mutableStateOf(Screen.Calendar.route) }
+            var currentScreen by remember { mutableStateOf<KClass<out Screen>>(Screen.Calendar::class) }
             CompositionLocalProvider(LocalUnsavedChangesGuard provides remember { UnsavedChangesGuard() }) {
                 Column {
                     BottomNavigationBar(
                         navController = rememberNavController(),
-                        currentRoute = currentRoute,
+                        currentScreen = currentScreen,
                         hasUnreadNotifications = unread,
                     )
                     TextButton(onClick = { unread = true }) {
                         androidx.compose.material3.Text("Add unread")
                     }
-                    TextButton(onClick = { currentRoute = Screen.Notifications.route }) {
+                    TextButton(onClick = { currentScreen = Screen.Notifications::class }) {
                         androidx.compose.material3.Text("Open inbox")
                     }
                 }
@@ -102,7 +103,7 @@ class NotificationBadgeRenderingTest {
                     ) {
                         BottomNavigationBar(
                             navController = rememberNavController(),
-                            currentRoute = Screen.Calendar.route,
+                            currentScreen = Screen.Calendar::class,
                             hasUnreadNotifications = true,
                         )
                     }

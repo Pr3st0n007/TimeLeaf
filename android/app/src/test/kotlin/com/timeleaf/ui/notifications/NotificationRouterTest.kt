@@ -1,6 +1,7 @@
 package com.timeleaf.ui.notifications
 
 import com.timeleaf.data.repository.Notification
+import com.timeleaf.ui.Screen
 import com.timeleaf.ui.widgets.QuickAddWidget
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -15,18 +16,23 @@ class NotificationRouterTest {
     private val targetId = "10000000-0000-4000-8000-000000000003"
     private val otherUser = "10000000-0000-4000-8000-000000000004"
     private val today = LocalDate.of(2026, 11, 15)
-    private val read = "notificationId=$notificationId&notificationOwner=$owner"
     private val unavailable = RouteDecision.Inbox(InboxNotice.TARGET_UNAVAILABLE)
     private val otherAccount = RouteDecision.Inbox(InboxNotice.OTHER_ACCOUNT)
 
-    private fun open(route: String) = RouteDecision.Open(route, viaInbox = true)
+    private fun open(route: Screen) = RouteDecision.Open(route, viaInbox = true)
 
     @Test
     fun `every notification type routes to its target above the inbox`() {
-        val event = "event_detail/$targetId?$read"
-        val task = "task/$targetId?$read"
-        val calendar = "calendar_detail/$targetId?$read"
-        val invite = "settings/calendars?$read&notificationInvite=$targetId&notificationCalendar=$targetId&fromInbox=true"
+        val event = Screen.EventDetail(targetId, notificationId = notificationId, notificationOwner = owner)
+        val task = Screen.Task(targetId, notificationId = notificationId, notificationOwner = owner)
+        val calendar = Screen.CalendarDetail(targetId, notificationId = notificationId, notificationOwner = owner)
+        val invite = Screen.Calendars(
+            notificationId = notificationId,
+            notificationOwner = owner,
+            notificationInvite = targetId,
+            notificationCalendar = targetId,
+            fromInbox = true,
+        )
         val expected = listOf(
             Triple("reminder", "event", open(event)),
             Triple("reminder", "task", open(task)),
@@ -57,12 +63,22 @@ class NotificationRouterTest {
     }
 
     @Test
-    fun `event route keeps the occurrence url-encoded`() {
+    fun `event route keeps the occurrence`() {
         val decision = NotificationRouter.forNotification(
             notification("reminder", "event", occurrenceStart = "2026-10-19T10:00:00Z"),
             owner,
         )
-        assertEquals(open("event_detail/$targetId?$read&occurrenceStart=2026-10-19T10%3A00%3A00Z"), decision)
+        assertEquals(
+            open(
+                Screen.EventDetail(
+                    targetId,
+                    notificationId = notificationId,
+                    notificationOwner = owner,
+                    occurrenceStart = "2026-10-19T10:00:00Z",
+                ),
+            ),
+            decision,
+        )
     }
 
     @Test
@@ -163,7 +179,11 @@ class NotificationRouterTest {
     @Test
     fun `local reminders open their item and read the matching inbox entries`() {
         assertEquals(
-            RouteDecision.Open("task/task-9?fromNotification=true", viaInbox = true, ReminderTarget("task", "task-9")),
+            RouteDecision.Open(
+                Screen.Task("task-9", fromNotification = true),
+                viaInbox = true,
+                ReminderTarget("task", "task-9"),
+            ),
             NotificationRouter.resolve(
                 AppLink(localReminder = true, targetType = "task", targetId = "task-9", notificationOwner = owner),
                 owner,
@@ -173,7 +193,7 @@ class NotificationRouterTest {
         // Reminders posted before the owner extra existed keep working.
         assertEquals(
             RouteDecision.Open(
-                "event_detail/event-123?occurrenceStart=2026-11-09T08%3A00%3A00Z&fromNotification=true",
+                Screen.EventDetail("event-123", occurrenceStart = "2026-11-09T08:00:00Z", fromNotification = true),
                 viaInbox = true,
                 ReminderTarget("event", "event-123"),
             ),
@@ -198,7 +218,7 @@ class NotificationRouterTest {
     @Test
     fun `old-format reminder intent with only an event id still opens the event`() {
         assertEquals(
-            open("event_detail/event-123?fromNotification=true"),
+            open(Screen.EventDetail("event-123", fromNotification = true)),
             NotificationRouter.resolve(AppLink(legacyEventId = "event-123"), owner, today),
         )
         assertEquals(RouteDecision.None, NotificationRouter.resolve(AppLink(legacyEventId = "../event"), owner, today))
@@ -210,20 +230,20 @@ class NotificationRouterTest {
             ?.also { assertEquals(false, it.viaInbox) }
             ?.route
         assertEquals(
-            "calendar?date=2026-11-15&create=true",
+            Screen.CalendarDate(date = "2026-11-15", create = true),
             route(AppLink(action = QuickAddWidget.ACTION_QUICK_ADD)),
         )
-        assertEquals("tasks", route(AppLink(uri = "timeleaf://tasks")))
-        assertEquals("calendar", route(AppLink(uri = "timeleaf://calendar")))
-        assertEquals("calendar", route(AppLink(uri = "timeleaf://calendar?date=invalid&openDay=true")))
+        assertEquals(Screen.Tasks, route(AppLink(uri = "timeleaf://tasks")))
+        assertEquals(Screen.Calendar, route(AppLink(uri = "timeleaf://calendar")))
+        assertEquals(Screen.Calendar, route(AppLink(uri = "timeleaf://calendar?date=invalid&openDay=true")))
         assertEquals(
-            "calendar?date=2026-11-09&create=false&openDay=true&monthView=true",
+            Screen.CalendarDate(date = "2026-11-09", openDay = true, monthView = true),
             route(AppLink(uri = "timeleaf://calendar?date=2026-11-09&openDay=true&monthView=true")),
         )
-        assertEquals("task/task-1", route(AppLink(uri = "timeleaf://task/task-1")))
-        assertEquals("event/event-123", route(AppLink(uri = "timeleaf://event/event-123")))
+        assertEquals(Screen.Task("task-1"), route(AppLink(uri = "timeleaf://task/task-1")))
+        assertEquals(Screen.CalendarEvent("event-123"), route(AppLink(uri = "timeleaf://event/event-123")))
         assertEquals(
-            "event_detail/event-123?occurrenceStart=2026-11-09T08%3A00%3A00Z&widgetDate=2026-11-10",
+            Screen.EventDetail("event-123", occurrenceStart = "2026-11-09T08:00:00Z", widgetDate = "2026-11-10"),
             route(
                 AppLink(
                     uri = "timeleaf://event/event-123?details=true" +

@@ -98,8 +98,8 @@ fun PeopleGroupsScreen(navController: NavController) {
     DisposableEffect(guard) { onDispose { guard.unregister() } }
 
     val goBack = { guard.requestLeave { navController.popBackStack() } }
-    val openPerson = { id: String -> guard.requestLeave { navController.navigate(Screen.PersonDetail.route(id)) } }
-    val openGroup = { id: String -> guard.requestLeave { navController.navigate(Screen.GroupDetail.route(id)) } }
+    val openPerson = { id: String -> guard.requestLeave { navController.navigate(Screen.PersonDetail(id)) } }
+    val openGroup = { id: String -> guard.requestLeave { navController.navigate(Screen.GroupDetail(id)) } }
 
     SettingsScaffold(
         title = stringResource(R.string.settings_people_groups),
@@ -254,7 +254,7 @@ fun PeopleGroupsScreen(navController: NavController) {
                         var createdId: String? = null
                         runner.run(resources.getString(R.string.people_management_group_created), refresh = {
                             refresh()
-                            createdId?.let { navController.navigate(Screen.GroupDetail.route(it)) }
+                            createdId?.let { navController.navigate(Screen.GroupDetail(it)) }
                         }) {
                             createdId = api.createGroup(mapOf("name" to name)).requiredData().id
                             createName = ""
