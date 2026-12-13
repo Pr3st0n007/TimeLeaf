@@ -55,12 +55,12 @@ class SystemNotifier @Inject constructor(
         system.deleteNotificationChannel(LEGACY_PUSH_CHANNEL_ID)
     }
 
-    /** Shows the system notification for an inbox entry. */
-    fun post(notification: Notification, nowMs: Long = System.currentTimeMillis()) {
+    /** Shows the system notification for an inbox entry. Returns false when it could not be shown. */
+    fun post(notification: Notification, nowMs: Long = System.currentTimeMillis()): Boolean {
         val context = AppLanguage.wrap(appContext)
         val type = NotificationType.fromWire(notification.type)
         val content = notificationText(context, notification, nowMs)
-        show(
+        return show(
             context = context,
             tag = tagFor(notification),
             type = type,
@@ -90,7 +90,7 @@ class SystemNotifier @Inject constructor(
             if (targetType == TARGET_TASK) R.string.reminder_default_task_title
             else R.string.reminder_default_title,
         )
-        show(
+        val shown = show(
             context = context,
             tag = reminderTag(targetType, targetId),
             type = NotificationType.REMINDER,
@@ -98,6 +98,7 @@ class SystemNotifier @Inject constructor(
             text = reminderText(context, targetType, startsAtMs, nowMs),
             contentIntent = localReminderIntent(targetType, targetId, occurrenceStart, ownerUserId),
         )
+        if (!shown) releaseReminder(targetType, targetId, triggerAtMs)
         return true
     }
 
@@ -112,7 +113,7 @@ class SystemNotifier @Inject constructor(
         triggerAtMs: Long,
         nowMs: Long = System.currentTimeMillis(),
     ): Boolean {
-        val key = "$targetType|$targetId|${triggerAtMs / 60_000L}"
+        val key = reminderKey(targetType, targetId, triggerAtMs)
         return synchronized(dedupePrefs) {
             if (dedupePrefs.contains(key)) {
                 false
@@ -128,6 +129,18 @@ class SystemNotifier @Inject constructor(
             }
         }
     }
+
+    /**
+     * Gives up a claim whose notification could not be shown (notifications blocked),
+     * so a later delivery of the same reminder is not suppressed.
+     */
+    fun releaseReminder(targetType: String, targetId: String, triggerAtMs: Long) {
+        val key = reminderKey(targetType, targetId, triggerAtMs)
+        synchronized(dedupePrefs) { dedupePrefs.edit(commit = true) { remove(key) } }
+    }
+
+    private fun reminderKey(targetType: String, targetId: String, triggerAtMs: Long): String =
+        "$targetType|$targetId|${triggerAtMs / 60_000L}"
 
     /** Removes the system notification that belongs to an inbox entry. */
     fun cancel(notification: Notification) {
@@ -151,7 +164,7 @@ class SystemNotifier @Inject constructor(
         title: String,
         text: String,
         contentIntent: PendingIntent,
-    ) {
+    ): Boolean {
         ensureChannels()
         val permissionGranted =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -162,7 +175,7 @@ class SystemNotifier @Inject constructor(
             } else {
                 true
             }
-        if (!canPostSystemNotification(Build.VERSION.SDK_INT, permissionGranted)) return
+        if (!canPostSystemNotification(Build.VERSION.SDK_INT, permissionGranted)) return false
 
         // The lock screen only reveals the kind of notification, never item titles.
         val publicVersion = baseBuilder(context, type)
@@ -181,6 +194,7 @@ class SystemNotifier @Inject constructor(
             .setContentIntent(contentIntent)
             .build()
         NotificationManagerCompat.from(context).notify(tag, NOTIFICATION_ID, notification)
+        return true
     }
 
     private fun baseBuilder(context: Context, type: NotificationType): NotificationCompat.Builder =

@@ -322,6 +322,7 @@
     <string name="conflict_task_deleted">Esta tarea se eliminó en el servidor. Acepta el estado del servidor para quitar la copia local.</string>
     <string name="conflict_event_deleted_locally">Eliminaste este evento, pero se cambió en el servidor. Elige qué versión conservar.</string>
     <string name="conflict_task_deleted_locally">Eliminaste esta tarea, pero se cambió en el servidor. Elige qué versión conservar.</string>
+    <string name="task_assignment_sync_error">No se pudo sincronizar «%1$s». La pertenencia al calendario ha cambiado. Vuelve a abrir la tarea y corrige sus personas o su calendario.</string>
     <string name="conflict_retry_error">No se pudo resolver el conflicto. Tus cambios siguen guardados; revísalos e inténtalo de nuevo.</string>
     <string name="conflict_version_unavailable">Estado completo del servidor no disponible. Acepta el servidor para actualizar la comparación o decide más tarde.</string>
     <string name="conflict_no_visible_changes">No se pudo comparar el conflicto porque faltan datos completos.</string>

@@ -320,6 +320,7 @@
     <string name="conflict_task_deleted">Diese Aufgabe wurde auf dem Server gelöscht. Akzeptiere den Serverstand, um die lokale Kopie zu entfernen.</string>
     <string name="conflict_event_deleted_locally">Du hast diesen Termin gelöscht, aber er wurde auf dem Server geändert. Wähle, welche Version erhalten bleiben soll.</string>
     <string name="conflict_task_deleted_locally">Du hast diese Aufgabe gelöscht, aber sie wurde auf dem Server geändert. Wähle, welche Version erhalten bleiben soll.</string>
+    <string name="task_assignment_sync_error">„%1$s“ konnte nicht synchronisiert werden. Die Kalendermitgliedschaft hat sich geändert. Öffne die Aufgabe erneut und korrigiere Personen oder Kalender.</string>
     <string name="conflict_retry_error">Konflikt konnte nicht gelöst werden. Deine Änderungen sind gespeichert; prüfe sie und versuche es erneut.</string>
     <string name="conflict_version_unavailable">Vollständiger Serverstand nicht verfügbar. Serverversion wählen, um den Vergleich zu aktualisieren, oder später entscheiden.</string>
     <string name="conflict_no_visible_changes">Der Konflikt konnte nicht verglichen werden, da vollständige Details fehlen.</string>

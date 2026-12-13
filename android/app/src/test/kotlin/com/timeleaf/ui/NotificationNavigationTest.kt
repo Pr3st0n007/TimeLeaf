@@ -16,12 +16,11 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.navigation.NavHostController
-import androidx.navigation.NavType
-import androidx.navigation.navArgument
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import com.timeleaf.R
 import com.timeleaf.ui.event.EventDetailSystemBackHandler
 import com.timeleaf.ui.notifications.InboxNotice
@@ -54,97 +53,78 @@ class NotificationNavigationTest {
                 val controller = rememberNavController()
                 navigation = controller
                 val entry by controller.currentBackStackEntryAsState()
-                Scaffold(bottomBar = { BottomNavigationBar(controller, entry?.destination?.route) }) { padding ->
+                Scaffold(bottomBar = { BottomNavigationBar(controller, entry?.destination?.screenType()) }) { padding ->
                     NavHost(
                         controller,
-                        startDestination = Screen.Calendar.route,
+                        startDestination = Screen.Calendar,
                         modifier = Modifier.padding(padding),
                     ) {
-                        composable(Screen.Calendar.route) { Text("Calendar root") }
-                        composable(
-                            "calendar?date={date}&create={create}&openDay={openDay}&monthView={monthView}",
-                            arguments = listOf(
-                                navArgument("date") { type = NavType.StringType; nullable = true },
-                                navArgument("create") { type = NavType.BoolType; defaultValue = false },
-                                navArgument("openDay") { type = NavType.BoolType; defaultValue = false },
-                                navArgument("monthView") { type = NavType.BoolType; defaultValue = false },
-                            ),
-                        ) { entry ->
-                            Text(
-                                "Calendar date: ${entry.arguments?.getString("date")} " +
-                                    "month=${entry.arguments?.getBoolean("monthView")} " +
-                                    "day=${entry.arguments?.getBoolean("openDay")}",
-                            )
+                        composable<Screen.Calendar> { Text("Calendar root") }
+                        composable<Screen.CalendarDate> { entry ->
+                            val screen = entry.toRoute<Screen.CalendarDate>()
+                            Text("Calendar date: ${screen.date} month=${screen.monthView} day=${screen.openDay}")
                         }
-                        composable(Screen.Tasks.route) { Text("Tasks root") }
-                        composable(Screen.Notifications.route) { Text("Inbox root") }
-                        composable(Screen.Settings.route) { Text("Settings root") }
-                        composable(Screen.Calendars.route) { Text("Calendars root") }
-                        composable(Screen.Profile.route) { Text("Profile settings") }
-                        composable(
-                            "event_detail/{eventId}?widgetDate={widgetDate}",
-                            arguments = listOf(
-                                navArgument("eventId") { type = NavType.StringType },
-                                navArgument("widgetDate") {
-                                    type = NavType.StringType
-                                    nullable = true
-                                    defaultValue = null
-                                },
-                            ),
-                        ) { entry ->
-                            val widgetDate = entry.arguments?.getString("widgetDate")
+                        composable<Screen.Tasks> { Text("Tasks root") }
+                        composable<Screen.Notifications> { Text("Inbox root") }
+                        composable<Screen.Settings> { Text("Settings root") }
+                        composable<Screen.Calendars> { entry ->
+                            val invite = entry.toRoute<Screen.Calendars>().notificationInvite
+                            Text(if (invite == null) "Calendars root" else "Invitation target")
+                        }
+                        composable<Screen.Profile> { Text("Profile settings") }
+                        composable<Screen.EventDetail> { entry ->
+                            val widgetDate = entry.toRoute<Screen.EventDetail>().widgetDate
                             val back = { navigateBackFromEventDetail(controller, widgetDate) }
                             EventDetailSystemBackHandler(widgetDate, back)
                             Text("Event target")
                             TextButton(onClick = back) { Text("Event app back") }
                         }
-                        composable("task/{taskId}") { Text("Task target") }
-                        composable("calendar_detail/{calendarId}") { Text("Calendar target") }
-                        composable("${Screen.Calendars.route}?notificationInvite={inviteId}") {
-                            Text("Invitation target")
-                        }
+                        composable<Screen.Task> { Text("Task target") }
+                        composable<Screen.CalendarDetail> { Text("Calendar target") }
                     }
                 }
             }
         }
     }
 
+    private fun currentScreen() = navigation.currentDestination?.screenType()
+
     @Test
     fun affectedSelectedTabsLeaveDetailDestinationsWithoutAddingLoops() {
         showNavigationGraph()
 
         compose.runOnIdle {
-            navigation.navigate(Screen.Notifications.route)
-            navigation.navigate("event_detail/event-1")
+            navigation.navigate(Screen.Notifications)
+            navigation.navigate(Screen.EventDetail("event-1"))
         }
         compose.onNodeWithText("Event target").assertIsDisplayed()
         compose.onNode(hasText(compose.activity.getString(R.string.nav_calendar)) and hasClickAction()).performClick()
-        compose.runOnIdle { assertEquals(Screen.Calendar.route, navigation.currentDestination?.route) }
+        compose.runOnIdle { assertEquals(Screen.Calendar::class, currentScreen()) }
         compose.onNodeWithText("Calendar root").assertIsDisplayed()
         compose.runOnIdle { assertNull(navigation.previousBackStackEntry) }
 
         compose.runOnIdle {
-            navigation.navigate(Screen.Notifications.route)
-            navigation.navigate("task/task-1")
+            navigation.navigate(Screen.Notifications)
+            navigation.navigate(Screen.Task("task-1"))
         }
         compose.onNodeWithText("Task target").assertIsDisplayed()
         compose.onNode(hasText(compose.activity.getString(R.string.nav_tasks)) and hasClickAction()).assertIsSelected()
         compose.onNode(hasText(compose.activity.getString(R.string.nav_tasks)) and hasClickAction()).performClick()
-        compose.runOnIdle { assertEquals(Screen.Tasks.route, navigation.currentDestination?.route) }
+        compose.runOnIdle { assertEquals(Screen.Tasks::class, currentScreen()) }
         compose.onNodeWithText("Tasks root").assertIsDisplayed()
         compose.runOnIdle {
             assertTrue(navigation.popBackStack())
-            assertEquals(Screen.Calendar.route, navigation.currentDestination?.route)
+            assertEquals(Screen.Calendar::class, currentScreen())
         }
 
         compose.runOnIdle {
-            navigation.navigate(Screen.Settings.route)
-            navigation.navigate("${Screen.Calendars.route}?notificationInvite=invite-1")
+            navigation.navigate(Screen.Settings)
+            navigation.navigate(Screen.Calendars(notificationInvite = "invite-1"))
         }
         compose.onNode(hasText(compose.activity.getString(R.string.nav_settings)) and hasClickAction()).performClick()
         compose.onNodeWithText("Settings root").assertIsDisplayed()
         compose.runOnIdle {
-            assertEquals(Screen.Settings.route, navigation.currentDestination?.route)
+            assertEquals(Screen.Settings::class, currentScreen())
             assertTrue(navigation.popBackStack())
         }
         compose.onNodeWithText("Calendar root").assertIsDisplayed()
@@ -152,49 +132,49 @@ class NotificationNavigationTest {
 
     @Test
     fun taskAndCalendarTabsRecognizeDetailRoutesButOtherSettingsSubpagesKeepTheirBehavior() {
-        assertEquals(Screen.Tasks.route, selectedBottomNavigationRoute("task/task-1"))
-        assertEquals(Screen.Calendar.route, selectedBottomNavigationRoute("event/event-1"))
-        assertTrue(shouldHandleBottomNavigationClick("task/task-1", Screen.Tasks.route))
-        assertTrue(shouldHandleBottomNavigationClick("${Screen.Calendars.route}?notificationInvite=invite-1", Screen.Settings.route))
-        assertTrue(shouldHandleBottomNavigationClick("calendar_detail/calendar-1", Screen.Settings.route))
-        assertFalse(shouldHandleBottomNavigationClick(Screen.Profile.route, Screen.Settings.route))
+        assertEquals(Screen.Tasks::class, selectedBottomNavigationTab(Screen.Task::class))
+        assertEquals(Screen.Calendar::class, selectedBottomNavigationTab(Screen.CalendarEvent::class))
+        assertTrue(shouldHandleBottomNavigationClick(Screen.Task::class, Screen.Tasks::class))
+        assertTrue(shouldHandleBottomNavigationClick(Screen.Calendars::class, Screen.Settings::class))
+        assertTrue(shouldHandleBottomNavigationClick(Screen.CalendarDetail::class, Screen.Settings::class))
+        assertFalse(shouldHandleBottomNavigationClick(Screen.Profile::class, Screen.Settings::class))
     }
 
     @Test
     fun warmExternalTargetReturnsToPreviousAppState() {
         showNavigationGraph()
         compose.runOnIdle {
-            navigation.navigate(Screen.Settings.route)
-            navigateExternalTarget(navigation, "task/task-1", coldStart = false)
+            navigation.navigate(Screen.Settings)
+            navigateExternalTarget(navigation, Screen.Task("task-1"), coldStart = false)
         }
         compose.onNodeWithText("Task target").assertIsDisplayed()
         compose.runOnIdle {
             assertTrue(navigation.popBackStack())
-            assertEquals(Screen.Settings.route, navigation.currentDestination?.route)
+            assertEquals(Screen.Settings::class, currentScreen())
         }
     }
 
     @Test
     fun coldExternalTargetsReceiveTheirAppropriateMainScreenFallback() {
-        assertEquals(Screen.Calendar.route, externalNavigationRoot("event_detail/event-1"))
-        assertEquals(Screen.Tasks.route, externalNavigationRoot("task/task-1"))
-        assertEquals(Screen.Calendars.route, externalNavigationRoot("calendar_detail/calendar-1"))
+        assertEquals(Screen.Calendar, externalNavigationRoot(Screen.EventDetail("event-1")))
+        assertEquals(Screen.Tasks, externalNavigationRoot(Screen.Task("task-1")))
+        assertEquals(Screen.Calendars(), externalNavigationRoot(Screen.CalendarDetail("calendar-1")))
         assertEquals(
-            Screen.Calendars.route,
-            externalNavigationRoot("${Screen.Calendars.route}?notificationInvite=invite-1"),
+            Screen.Calendars(),
+            externalNavigationRoot(Screen.Calendars(notificationInvite = "invite-1")),
         )
 
         showNavigationGraph()
         compose.runOnIdle {
-            navigation.navigate(Screen.Notifications.route)
-            navigateExternalTarget(navigation, "task/task-1", coldStart = true)
+            navigation.navigate(Screen.Notifications)
+            navigateExternalTarget(navigation, Screen.Task("task-1"), coldStart = true)
         }
         compose.onNodeWithText("Task target").assertIsDisplayed()
         compose.runOnIdle {
             assertTrue(navigation.popBackStack())
-            assertEquals(Screen.Tasks.route, navigation.currentDestination?.route)
+            assertEquals(Screen.Tasks::class, currentScreen())
             assertTrue(navigation.popBackStack())
-            assertEquals(Screen.Calendar.route, navigation.currentDestination?.route)
+            assertEquals(Screen.Calendar::class, currentScreen())
             assertFalse(navigation.popBackStack())
         }
     }
@@ -205,14 +185,14 @@ class NotificationNavigationTest {
         val route = eventDetailRoute("event-1", widgetDate = WIDGET_DATE)
 
         compose.runOnIdle {
-            navigation.navigate(Screen.Settings.route)
+            navigation.navigate(Screen.Settings)
             navigateExternalTarget(navigation, route, coldStart = false)
         }
         compose.onNodeWithText("Event app back").performClick()
         assertWidgetCalendarReturn()
 
         compose.runOnIdle {
-            navigation.navigate(Screen.Tasks.route)
+            navigation.navigate(Screen.Tasks)
             navigateExternalTarget(navigation, route, coldStart = true)
         }
         compose.onNodeWithText("Event app back").performClick()
@@ -225,7 +205,7 @@ class NotificationNavigationTest {
         val route = eventDetailRoute("event-1", widgetDate = WIDGET_DATE)
 
         compose.runOnIdle {
-            navigation.navigate(Screen.Settings.route)
+            navigation.navigate(Screen.Settings)
             navigateExternalTarget(navigation, route, coldStart = false)
         }
         compose.onNodeWithText("Event target").assertIsDisplayed()
@@ -233,7 +213,7 @@ class NotificationNavigationTest {
         assertWidgetCalendarReturn()
 
         compose.runOnIdle {
-            navigation.navigate(Screen.Tasks.route)
+            navigation.navigate(Screen.Tasks)
             navigateExternalTarget(navigation, route, coldStart = true)
         }
         compose.onNodeWithText("Event target").assertIsDisplayed()
@@ -246,9 +226,10 @@ class NotificationNavigationTest {
             "Calendar date: $WIDGET_DATE month=true day=false",
         ).assertIsDisplayed()
         compose.runOnIdle {
-            assertEquals(WIDGET_DATE, navigation.currentBackStackEntry?.arguments?.getString("date"))
-            assertEquals(true, navigation.currentBackStackEntry?.arguments?.getBoolean("monthView"))
-            assertEquals(false, navigation.currentBackStackEntry?.arguments?.getBoolean("openDay"))
+            assertEquals(
+                Screen.CalendarDate(date = WIDGET_DATE, monthView = true),
+                navigation.currentBackStackEntry?.toRoute<Screen.CalendarDate>(),
+            )
             assertFalse(navigation.popBackStack())
         }
     }
@@ -256,13 +237,13 @@ class NotificationNavigationTest {
     @Test
     fun notificationTargetsOpenAboveTheInboxIdenticallyWhenWarmAndColdStarting() {
         showNavigationGraph()
-        val open = RouteDecision.Open("task/task-1", viaInbox = true)
+        val open = RouteDecision.Open(Screen.Task("task-1"), viaInbox = true)
 
         listOf(false, true).forEach { coldStart ->
             compose.runOnIdle {
                 if (!coldStart) {
-                    navigation.navigate(Screen.Settings.route)
-                    navigation.navigate(Screen.Profile.route)
+                    navigation.navigate(Screen.Settings)
+                    navigation.navigate(Screen.Profile)
                 }
                 navigateRouteDecision(navigation, open, coldStart)
                 // A repeated tap must not stack a second copy of the target.
@@ -271,9 +252,9 @@ class NotificationNavigationTest {
             compose.onNodeWithText("Task target").assertIsDisplayed()
             compose.runOnIdle {
                 assertTrue(navigation.popBackStack())
-                assertEquals(Screen.Notifications.route, navigation.currentDestination?.route)
+                assertEquals(Screen.Notifications::class, currentScreen())
                 assertTrue(navigation.popBackStack())
-                assertEquals(Screen.Calendar.route, navigation.currentDestination?.route)
+                assertEquals(Screen.Calendar::class, currentScreen())
                 assertFalse(navigation.popBackStack())
             }
         }
@@ -283,19 +264,47 @@ class NotificationNavigationTest {
     fun inboxTapKeepsTheExistingInboxEntryBeneathTheTarget() {
         showNavigationGraph()
         compose.runOnIdle {
-            navigation.navigate(Screen.Notifications.route)
+            navigation.navigate(Screen.Notifications)
             val inbox = navigation.currentBackStackEntry
-            navigateNotificationTarget(navigation, "event_detail/event-1")
+            navigateNotificationTarget(navigation, Screen.EventDetail("event-1"))
             assertTrue(navigation.popBackStack())
             assertEquals(inbox, navigation.currentBackStackEntry)
         }
     }
 
     @Test
+    fun inboxTabShowsTheListAfterLeavingANotificationTargetThroughAnotherTab() {
+        showNavigationGraph()
+        compose.runOnIdle {
+            navigation.navigate(Screen.Tasks)
+            navigateNotificationTarget(navigation, Screen.Task("task-1"))
+        }
+        compose.onNodeWithText("Task target").assertIsDisplayed()
+        compose.onNode(hasText(compose.activity.getString(R.string.nav_calendar)) and hasClickAction()).performClick()
+        compose.onNodeWithText("Calendar root").assertIsDisplayed()
+
+        compose.onNode(hasText(compose.activity.getString(R.string.nav_inbox)) and hasClickAction()).performClick()
+        compose.onNodeWithText("Inbox root").assertIsDisplayed()
+        compose.runOnIdle {
+            assertTrue(navigation.popBackStack())
+            assertEquals(Screen.Calendar::class, currentScreen())
+            assertFalse(navigation.popBackStack())
+        }
+
+        // Tapping Inbox while its target is open returns to the list as well.
+        compose.runOnIdle {
+            navigateNotificationTarget(navigation, Screen.EventDetail("event-1"))
+        }
+        compose.onNodeWithText("Event target").assertIsDisplayed()
+        compose.onNode(hasText(compose.activity.getString(R.string.nav_inbox)) and hasClickAction()).performClick()
+        compose.onNodeWithText("Inbox root").assertIsDisplayed()
+    }
+
+    @Test
     fun unavailableOrForeignNotificationsOpenTheInboxWithANotice() {
         showNavigationGraph()
         compose.runOnIdle {
-            navigation.navigate(Screen.Tasks.route)
+            navigation.navigate(Screen.Tasks)
             navigateRouteDecision(navigation, RouteDecision.Inbox(InboxNotice.OTHER_ACCOUNT), coldStart = false)
         }
         compose.onNodeWithText("Inbox root").assertIsDisplayed()
@@ -306,7 +315,7 @@ class NotificationNavigationTest {
             )
             // A target that turns out to be missing returns to the same Inbox entry.
             val inbox = navigation.currentBackStackEntry
-            navigateNotificationTarget(navigation, "task/task-1")
+            navigateNotificationTarget(navigation, Screen.Task("task-1"))
             showInbox(navigation, InboxNotice.TARGET_UNAVAILABLE)
             assertEquals(inbox, navigation.currentBackStackEntry)
             assertEquals(
@@ -314,7 +323,7 @@ class NotificationNavigationTest {
                 inbox?.savedStateHandle?.get<String>(INBOX_NOTICE_KEY),
             )
             assertTrue(navigation.popBackStack())
-            assertEquals(Screen.Calendar.route, navigation.currentDestination?.route)
+            assertEquals(Screen.Calendar::class, currentScreen())
             assertFalse(navigation.popBackStack())
         }
     }
@@ -323,17 +332,17 @@ class NotificationNavigationTest {
     fun invitationCompletionUsesInboxOrSystemNotificationOrigin() {
         showNavigationGraph()
         compose.runOnIdle {
-            navigation.navigate(Screen.Notifications.route)
-            navigation.navigate("${Screen.Calendars.route}?notificationInvite=invite-1")
+            navigation.navigate(Screen.Notifications)
+            navigation.navigate(Screen.Calendars(notificationInvite = "invite-1"))
             finishNotificationInviteNavigation(navigation, fromInbox = true)
         }
         compose.onNodeWithText("Inbox root").assertIsDisplayed()
 
         compose.runOnIdle {
-            navigation.navigate(Screen.Settings.route)
-            navigation.navigate("${Screen.Calendars.route}?notificationInvite=invite-2")
+            navigation.navigate(Screen.Settings)
+            navigation.navigate(Screen.Calendars(notificationInvite = "invite-2"))
             finishNotificationInviteNavigation(navigation, fromInbox = false)
-            assertEquals(Screen.Settings.route, navigation.currentDestination?.route)
+            assertEquals(Screen.Settings::class, currentScreen())
         }
     }
 }

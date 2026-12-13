@@ -101,6 +101,16 @@ class SystemNotifierTest {
     }
 
     @Test
+    fun `a reminder that could not be shown can be delivered again`() {
+        shadowOf(context as Application).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+
+        notifier.postLocalReminder("event", "event-1", "Dentist", now, triggerAtMs = now, nowMs = now)
+
+        assertTrue(shadowOf(manager).allNotifications.isEmpty())
+        assertTrue(notifier.claimReminder("event", "event-1", now, now))
+    }
+
+    @Test
     fun `reset clears the tray and forgets shown reminders`() {
         notifier.postLocalReminder("event", "event-1", "Dentist", now, triggerAtMs = now, nowMs = now)
 

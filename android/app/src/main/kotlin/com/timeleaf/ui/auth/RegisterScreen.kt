@@ -79,8 +79,8 @@ fun RegisterScreen(
             syncRepository.schedulePeriodicSync()
             context.uiDeps().foregroundSync().sessionChanged()
 
-            navController.navigate(Screen.Calendar.route) {
-                popUpTo(Screen.Login.route) { inclusive = true }
+            navController.navigate(Screen.Calendar) {
+                popUpTo(Screen.Login) { inclusive = true }
             }
         }
     }
@@ -203,7 +203,7 @@ fun RegisterScreen(
         TextButton(
             onClick = {
                 if (!isLoading) {
-                    navController.popBackStack(Screen.Login.route, inclusive = false)
+                    navController.popBackStack(Screen.Login, inclusive = false)
                 }
             },
             enabled = !isLoading,

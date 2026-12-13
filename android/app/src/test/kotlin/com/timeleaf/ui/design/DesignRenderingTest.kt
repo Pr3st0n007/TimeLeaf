@@ -171,6 +171,7 @@ import com.timeleaf.domain.model.TaskPriority
 import com.timeleaf.domain.model.TaskStatus
 import com.timeleaf.ui.BottomNavigationBar
 import com.timeleaf.ui.Screen
+import com.timeleaf.ui.screenType
 import com.timeleaf.ui.appContentModifier
 import com.timeleaf.ui.shared.CompactTopAppBar
 import com.timeleaf.ui.auth.LoginScreen
@@ -1559,11 +1560,11 @@ class DesignRenderingTest {
         content(dark = false, fontScale = 1f) {
             val controller = rememberNavController()
             navController = controller
-            NavHost(controller, startDestination = "calendar") {
-                composable("calendar") { Text("Calendar destination") }
-                composable("event_detail/{eventId}") { Text("Event detail") }
+            NavHost(controller, startDestination = Screen.Calendar) {
+                composable<Screen.Calendar> { Text("Calendar destination") }
+                composable<Screen.EventDetail> { Text("Event detail") }
             }
-            androidx.compose.runtime.LaunchedEffect(controller) { controller.navigate("event_detail/42") }
+            androidx.compose.runtime.LaunchedEffect(controller) { controller.navigate(Screen.EventDetail("42")) }
         }
         compose.onNodeWithText("Event detail").assertIsDisplayed()
 
@@ -1590,9 +1591,9 @@ class DesignRenderingTest {
         content(dark = false, fontScale = 1f) {
             val controller = rememberNavController()
             navController = controller
-            NavHost(controller, startDestination = "event_detail/42") {
-                composable("event_detail/{eventId}") { Text("Event detail") }
-                composable("calendar?date={date}&create={create}") { Text("Calendar fallback") }
+            NavHost(controller, startDestination = Screen.EventDetail("42")) {
+                composable<Screen.EventDetail> { Text("Event detail") }
+                composable<Screen.CalendarDate> { Text("Calendar fallback") }
             }
         }
         compose.onNodeWithText("Event detail").assertIsDisplayed()
@@ -1847,7 +1848,7 @@ class DesignRenderingTest {
             compose.activity.getString(R.string.reminder_notifications),
             "Settings",
         )
-        val routes = listOf(Screen.Tasks.route, Screen.Keep.route, Screen.Notifications.route, Screen.Settings.route)
+        val routes = listOf(Screen.Tasks::class, Screen.Keep::class, Screen.Notifications::class, Screen.Settings::class)
         val readAll = compose.activity.getString(R.string.reminder_read_all)
         var selected by mutableIntStateOf(0)
         var clicks = 0
@@ -4541,20 +4542,20 @@ class DesignRenderingTest {
             val controller = rememberNavController()
             navigation = controller
             val entry by controller.currentBackStackEntryAsState()
-            Scaffold(bottomBar = { BottomNavigationBar(controller, entry?.destination?.route) }) { padding ->
-                NavHost(controller, startDestination = Screen.Calendar.route, modifier = Modifier.padding(padding)) {
-                    composable(Screen.Calendar.route) { Text("Calendar content") }
-                    composable(Screen.Tasks.route) {
+            Scaffold(bottomBar = { BottomNavigationBar(controller, entry?.destination?.screenType()) }) { padding ->
+                NavHost(controller, startDestination = Screen.Calendar, modifier = Modifier.padding(padding)) {
+                    composable<Screen.Calendar> { Text("Calendar content") }
+                    composable<Screen.Tasks> {
                         var taskState by rememberSaveable { mutableStateOf("Task content") }
                         Column {
                             Text(taskState)
                             TextButton(onClick = { taskState = "Task state retained" }) { Text("Change task state") }
                         }
                     }
-                    composable(Screen.Settings.route) {
-                        TextButton(onClick = { controller.navigate(Screen.Profile.route) }) { Text("Open profile") }
+                    composable<Screen.Settings> {
+                        TextButton(onClick = { controller.navigate(Screen.Profile) }) { Text("Open profile") }
                     }
-                    composable(Screen.Profile.route) { Text("Profile content") }
+                    composable<Screen.Profile> { Text("Profile content") }
                 }
             }
         }
@@ -4573,7 +4574,7 @@ class DesignRenderingTest {
         compose.onNodeWithText("Task state retained").assertIsDisplayed()
         compose.runOnIdle { assertTrue(navigation.popBackStack()) }
         compose.onNodeWithText("Calendar content").assertIsDisplayed()
-        compose.runOnIdle { assertEquals(Screen.Calendar.route, navigation.currentDestination?.route) }
+        compose.runOnIdle { assertEquals(Screen.Calendar::class, navigation.currentDestination?.screenType()) }
     }
 
     @Test
@@ -4824,7 +4825,7 @@ class DesignRenderingTest {
         content(dark, fontScale) {
             var task by remember { mutableStateOf(sampleTask()) }
             Scaffold(
-                bottomBar = { BottomNavigationBar(rememberNavController(), Screen.Tasks.route) },
+                bottomBar = { BottomNavigationBar(rememberNavController(), Screen.Tasks::class) },
             ) { padding ->
                 Box(modifier = Modifier.padding(padding).padding(16.dp)) {
                     TaskCard(
@@ -5089,7 +5090,7 @@ class DesignRenderingTest {
         val start = day.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant()
         var selected: LocalDate? = null
         content(dark, fontScale) {
-            Scaffold(bottomBar = { BottomNavigationBar(rememberNavController(), Screen.Calendar.route) }) { padding ->
+            Scaffold(bottomBar = { BottomNavigationBar(rememberNavController(), Screen.Calendar::class) }) { padding ->
                 MonthView(
                     month = YearMonth.from(day),
                     events = listOf(Event(

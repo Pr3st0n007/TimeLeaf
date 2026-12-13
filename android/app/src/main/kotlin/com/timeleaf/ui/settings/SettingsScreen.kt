@@ -123,7 +123,7 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
     DisposableEffect(logoutNavigationGuard) {
         onDispose { logoutNavigationGuard.updateBlockedState(false) }
     }
-    val navigate = { route: String ->
+    val navigate = { route: Screen ->
         logoutNavigationGuard.requestNavigation {
             unsavedChangesGuard.requestLeave { navController.navigate(route) }
         }
@@ -158,7 +158,7 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
             throw cancelled
         } catch (_: Exception) {
         }
-        navController.navigate(Screen.Login.route) {
+        navController.navigate(Screen.Login) {
             popUpTo(0) { inclusive = true }
         }
     }
@@ -197,14 +197,14 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
                     icon = Icons.Default.Person,
                     title = stringResource(R.string.settings_profile),
                     subtitle = stringResource(R.string.settings_profile_subtitle),
-                    onClick = { navigate(Screen.Profile.route) },
+                    onClick = { navigate(Screen.Profile) },
                     enabled = !logoutInProgress,
                 )
                 SettingsNavRow(
                     icon = Icons.Default.Palette,
                     title = stringResource(R.string.settings_appearance),
                     subtitle = stringResource(R.string.settings_appearance_subtitle, stringResource(themeMode.labelRes()), stringResource(monthDensity.labelRes())),
-                    onClick = { navigate(Screen.Appearance.route) },
+                    onClick = { navigate(Screen.Appearance) },
                     enabled = !logoutInProgress,
                 )
             }
@@ -214,14 +214,14 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
                     icon = Icons.Default.CalendarMonth,
                     title = stringResource(R.string.settings_manage_calendars),
                     subtitle = stringResource(R.string.settings_calendars_subtitle),
-                    onClick = { navigate(Screen.Calendars.route) },
+                    onClick = { navigate(Screen.Calendars()) },
                     enabled = !logoutInProgress,
                 )
                 SettingsNavRow(
                     icon = Icons.Default.Groups,
                     title = stringResource(R.string.settings_people_groups),
                     subtitle = stringResource(R.string.settings_people_groups_subtitle),
-                    onClick = { navigate(Screen.People.route) },
+                    onClick = { navigate(Screen.People) },
                     enabled = !logoutInProgress,
                 )
             }
@@ -231,7 +231,7 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
                     icon = Icons.Default.Notifications,
                     title = stringResource(R.string.notification_preferences_title),
                     subtitle = stringResource(R.string.notification_preferences_description),
-                    onClick = { navigate(Screen.PushNotifications.route) },
+                    onClick = { navigate(Screen.PushNotifications) },
                 )
             }
 
@@ -241,7 +241,7 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
                         icon = Icons.Default.AdminPanelSettings,
                         title = stringResource(R.string.admin_title),
                         subtitle = stringResource(R.string.settings_admin_subtitle),
-                        onClick = { navigate(Screen.Admin.route) },
+                        onClick = { navigate(Screen.Admin) },
                         enabled = !logoutInProgress,
                     )
                 }

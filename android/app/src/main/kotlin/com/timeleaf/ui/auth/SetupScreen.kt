@@ -121,8 +121,8 @@ fun SetupScreen(navController: NavController) {
                 SessionStore.setIsAdmin(context, true)
                 deps.syncRepository().schedulePeriodicSync()
                 deps.foregroundSync().sessionChanged()
-                navController.navigate(Screen.Calendar.route) {
-                    popUpTo(Screen.Login.route) { inclusive = true }
+                navController.navigate(Screen.Calendar) {
+                    popUpTo(Screen.Login) { inclusive = true }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

@@ -9,11 +9,10 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.navigation.NavType
-import androidx.navigation.navArgument
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 import org.junit.Assert.assertEquals
@@ -42,20 +41,20 @@ class DeepLinkRequestEffectTest {
         fun route(intent: Intent) =
             (NotificationRouter.resolve(intent.toAppLink(), "user-1", today) as? RouteDecision.Open)?.route
 
-        assertEquals("calendar?date=2026-11-15&create=true", route(Intent(QuickAddWidget.ACTION_QUICK_ADD)))
+        assertEquals(Screen.CalendarDate(date = "2026-11-15", create = true), route(Intent(QuickAddWidget.ACTION_QUICK_ADD)))
         // Reminder PendingIntents delivered before the inbox existed carry only an event id.
         assertEquals(
-            "event_detail/event-123?fromNotification=true",
+            Screen.EventDetail("event-123", fromNotification = true),
             route(Intent().putExtra(MainActivity.EXTRA_EVENT_ID, "event-123")),
         )
         assertEquals(null, route(Intent().putExtra(MainActivity.EXTRA_EVENT_ID, "../event")))
         assertEquals(null, route(Intent()))
         assertEquals(
-            "calendar?date=2026-11-09&create=false&openDay=true&monthView=true",
+            Screen.CalendarDate(date = "2026-11-09", openDay = true, monthView = true),
             route(Intent(Intent.ACTION_VIEW, "timeleaf://calendar?date=2026-11-09&openDay=true&monthView=true".toUri())),
         )
         assertEquals(
-            "event_detail/event-123?occurrenceStart=2026-11-09T08%3A00%3A00Z&widgetDate=2026-11-10",
+            Screen.EventDetail("event-123", occurrenceStart = "2026-11-09T08:00:00Z", widgetDate = "2026-11-10"),
             route(
                 Intent(
                     Intent.ACTION_VIEW,
@@ -95,7 +94,7 @@ class DeepLinkRequestEffectTest {
             .putExtra(MainActivity.EXTRA_LOCAL_REMINDER, true)
             .putExtra(MainActivity.EXTRA_TARGET_TYPE, "task")
             .putExtra(MainActivity.EXTRA_TARGET_ID, "task-9")
-        assertEquals("task/task-9?fromNotification=true", route(reminder))
+        assertEquals(Screen.Task("task-9", fromNotification = true), route(reminder))
 
         assertEquals(
             LocalDate.of(2026, 11, 9),
@@ -128,18 +127,19 @@ class DeepLinkRequestEffectTest {
         compose.setContent {
             val navController = rememberNavController()
             navigateToCalendar = {
-                navController.navigate(Screen.Calendar.route) {
-                    popUpTo(Screen.Splash.route) { inclusive = true }
+                navController.navigate(Screen.Calendar) {
+                    popUpTo(Screen.Splash) { inclusive = true }
                 }
             }
-            NavHost(navController, startDestination = Screen.Splash.route) {
-                composable(Screen.Splash.route) { Text("Splash") }
+            NavHost(navController, startDestination = Screen.Splash) {
+                composable<Screen.Splash> { Text("Splash") }
+                composable<Screen.Calendar> { Text("Calendar home") }
                 calendarDestination()
             }
             DeepLinkRequestEffect(navController, requests.receiveAsFlow()) { request, controller ->
                 handledUris += request.data
                 val date = request.data?.getQueryParameter("date")
-                controller.navigate("calendar?date=$date&create=true")
+                controller.navigate(Screen.CalendarDate(date = date, create = true))
             }
         }
 
@@ -163,14 +163,14 @@ class DeepLinkRequestEffectTest {
 
         compose.setContent {
             val navController = rememberNavController()
-            NavHost(navController, startDestination = Screen.Calendar.route) {
-                composable(Screen.Calendar.route) { Text("Calendar home") }
+            NavHost(navController, startDestination = Screen.Calendar) {
+                composable<Screen.Calendar> { Text("Calendar home") }
                 calendarDestination()
             }
             DeepLinkRequestEffect(navController, requests.receiveAsFlow()) { request, controller ->
                 handledUris += request.data
                 val date = request.data?.getQueryParameter("date")
-                controller.navigate("calendar?date=$date&create=true")
+                controller.navigate(Screen.CalendarDate(date = date, create = true))
             }
         }
 
@@ -190,17 +190,17 @@ class DeepLinkRequestEffectTest {
         lateinit var finishLogin: () -> Unit
         compose.setContent {
             val navController = rememberNavController()
-            finishLogin = { navController.navigate(Screen.Calendar.route) }
-            NavHost(navController, startDestination = Screen.Login.route) {
-                composable(Screen.Login.route) { Text("Login") }
-                composable(Screen.Calendar.route) { Text("Calendar home") }
-                composable("event_detail/{eventId}") { Text("Event detail") }
+            finishLogin = { navController.navigate(Screen.Calendar) }
+            NavHost(navController, startDestination = Screen.Login) {
+                composable<Screen.Login> { Text("Login") }
+                composable<Screen.Calendar> { Text("Calendar home") }
+                composable<Screen.EventDetail> { Text("Event detail") }
             }
             DeepLinkRequestEffect(navController, requests.receiveAsFlow()) { request, controller ->
                 val decision = NotificationRouter.resolve(request.toAppLink(), "user-1", LocalDate.of(2026, 11, 15))
                 if (decision is RouteDecision.Open) {
                     handled++
-                    controller.navigate("event_detail/event-123")
+                    controller.navigate(decision.route)
                 }
             }
         }
@@ -214,21 +214,9 @@ class DeepLinkRequestEffectTest {
     }
 
     private fun androidx.navigation.NavGraphBuilder.calendarDestination() {
-        composable(
-            route = "calendar?date={date}&create={create}&openDay={openDay}&monthView={monthView}",
-            arguments = listOf(
-                navArgument("date") { type = NavType.StringType; nullable = true },
-                navArgument("create") { type = NavType.BoolType; defaultValue = false },
-                navArgument("openDay") { type = NavType.BoolType; defaultValue = false },
-                navArgument("monthView") { type = NavType.BoolType; defaultValue = false },
-            ),
-        ) { entry ->
-            Text(
-                "Calendar: ${entry.arguments?.getString("date")}: " +
-                    "${entry.arguments?.getBoolean("create")}: " +
-                    "${entry.arguments?.getBoolean("openDay")}: " +
-                    "${entry.arguments?.getBoolean("monthView")}",
-            )
+        composable<Screen.CalendarDate> { entry ->
+            val screen = entry.toRoute<Screen.CalendarDate>()
+            Text("Calendar: ${screen.date}: ${screen.create}: ${screen.openDay}: ${screen.monthView}")
         }
     }
 }

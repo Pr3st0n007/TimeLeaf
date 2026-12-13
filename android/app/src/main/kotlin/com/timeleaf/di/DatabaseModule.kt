@@ -14,6 +14,7 @@ import com.timeleaf.data.db.MIGRATION_18_19
 import com.timeleaf.data.db.MIGRATION_19_20
 import com.timeleaf.data.db.MIGRATION_20_21
 import com.timeleaf.data.db.MIGRATION_21_22
+import com.timeleaf.data.db.MIGRATION_22_23
 import com.timeleaf.data.db.dao.CalendarDao
 import com.timeleaf.data.db.dao.CalendarInviteeDao
 import com.timeleaf.data.db.dao.CollaborationDao
@@ -39,7 +40,7 @@ object DatabaseModule {
             TimeLeafDatabase::class.java,
             TimeLeafDatabase.DATABASE_NAME
         )
-            .addMigrations(MIGRATION_7_8, MIGRATION_8_9, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22)
+            .addMigrations(MIGRATION_7_8, MIGRATION_8_9, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23)
             .fallbackToDestructiveMigration(true)
             .build()
 

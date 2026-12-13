@@ -48,6 +48,14 @@ interface NotificationDao {
     @Query("UPDATE notifications SET isDirty = 0 WHERE id = :id AND ownerUserId = :ownerUserId")
     suspend fun clearDirty(id: String, ownerUserId: String)
 
+    /** Deletes read, synced entries older than the newest [keep] entries of the account. */
+    @Query(
+        "DELETE FROM notifications WHERE ownerUserId = :ownerUserId AND readAt IS NOT NULL AND isDirty = 0 " +
+            "AND id NOT IN (SELECT id FROM notifications WHERE ownerUserId = :ownerUserId " +
+            "ORDER BY createdAt DESC LIMIT :keep)",
+    )
+    suspend fun pruneRead(ownerUserId: String, keep: Int)
+
     @Query("DELETE FROM notifications WHERE ownerUserId = :ownerUserId AND eventId IS NOT NULL AND id NOT IN (:visibleIds)")
     suspend fun removeHiddenEventNotifications(ownerUserId: String, visibleIds: List<String>)
 }

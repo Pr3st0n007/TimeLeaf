@@ -129,12 +129,16 @@ class MutationQueue @Inject constructor(
                     calendarDao.delete(calendar.id)
                 } else if (calendar.syncedAt == null) {
                     // Locally-created calendar — push as create.
+                    // The local id doubles as the idempotency key, so a retry after a lost
+                    // response returns the calendar created first instead of a duplicate.
+                    val requestId = runCatching { java.util.UUID.fromString(calendar.id).toString() }.getOrNull()
                     val response = api.createCalendar(
-                        mapOf(
-                            "name" to calendar.name,
-                            "color" to calendar.color,
-                            "description" to calendar.description,
-                        )
+                        buildMap {
+                            if (requestId != null) put("client_request_id", requestId)
+                            put("name", calendar.name)
+                            put("color", calendar.color)
+                            put("description", calendar.description)
+                        }
                     )
                     val created = response.data
                     if (response.error == null && created != null && ConflictSessionBoundary.isCurrent(generation)) {

@@ -207,13 +207,13 @@ internal fun navigateToCalendarAfterEventDelete(
     eventDate: LocalDate,
     message: String?,
 ) {
-    val calendarEntry = runCatching { navController.getBackStackEntry(Screen.Calendar.route) }.getOrNull()
+    val calendarEntry = runCatching { navController.getBackStackEntry(Screen.Calendar) }.getOrNull()
     val returnedToCalendar = if (calendarEntry != null) {
         if (message != null) calendarEntry.savedStateHandle[EVENT_DELETE_MESSAGE_KEY] = message
-        navController.popBackStack(Screen.Calendar.route, inclusive = false)
+        navController.popBackStack(Screen.Calendar, inclusive = false)
     } else false
     if (!returnedToCalendar) {
-        navController.navigate("calendar?date=$eventDate&create=false") {
+        navController.navigate(Screen.CalendarDate(date = eventDate.toString())) {
             val currentId = navController.currentDestination?.id
             if (currentId != null) popUpTo(currentId) { inclusive = true }
             launchSingleTop = true
@@ -732,6 +732,7 @@ internal fun EventDetailContent(
         mutableStateOf(visibleNote?.note.orEmpty())
     }
     val noteDraft = privateNoteDraft ?: localNoteDraft
+    val sortedComments = remember(comments) { comments.sortedBy { it.createdAt } }
     EventCommentScrollEffects(
         listState = listState,
         inputOpenedRevision = commentInputOpenedRevision,
@@ -804,7 +805,7 @@ internal fun EventDetailContent(
             if (comments.isEmpty() && !loading) item("comments_empty") {
                 Text(stringResource(R.string.comment_empty), color = TextMid)
             }
-            items(comments.sortedBy { it.createdAt }, key = { "comment-${it.id}" }) { comment ->
+            items(sortedComments, key = { "comment-${it.id}" }) { comment ->
                 LaunchedEffect(comment.id) { onLoadCommentReactions(comment.id) }
                 val reactionVisibility = remember(comment.id) { BringIntoViewRequester() }
                 val revealScope = rememberCoroutineScope()

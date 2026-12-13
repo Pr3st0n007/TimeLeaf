@@ -13,7 +13,9 @@ import com.timeleaf.util.taskCreationOrder
 import com.timeleaf.util.withTaskCompletion
 import com.timeleaf.util.expandTaskOccurrences
 import com.timeleaf.util.parseApiLocalDate
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import java.time.Instant
 import java.time.LocalDate
@@ -28,7 +30,9 @@ class TaskRepository @Inject constructor(
     private val mutationQueue: MutationQueue,
 ) {
     fun getAllTasks(): Flow<List<Task>> {
-        return taskDao.getAllTasks().map { entities -> withTaskCompletion(entities.map { it.toDomain() }).sortedWith(taskCreationOrder) }
+        return taskDao.getAllTasks()
+            .map { entities -> withTaskCompletion(entities.map { it.toDomain() }).sortedWith(taskCreationOrder) }
+            .flowOn(Dispatchers.Default)
     }
 
     /**
@@ -45,7 +49,7 @@ class TaskRepository @Inject constructor(
                     (normalizedQuery.isEmpty() || task.title.lowercase().contains(normalizedQuery) ||
                         task.description?.lowercase()?.contains(normalizedQuery) == true)
             }
-        }
+        }.flowOn(Dispatchers.Default)
     }
 
     /**

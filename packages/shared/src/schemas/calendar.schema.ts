@@ -27,6 +27,8 @@ export const CalendarSchema = z.object({
 });
 
 export const CreateCalendarSchema = z.object({
+  /** Lets an offline client retry a create without producing a duplicate calendar. */
+  client_request_id: z.string().uuid().optional(),
   owner_id: z.string().uuid().optional(),
   group_id: z.string().uuid().optional(),
   default_visibility: VisibilitySchema.optional(),

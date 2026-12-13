@@ -2,13 +2,14 @@ package com.timeleaf.data.db.entity
 
 import androidx.room.Entity
 import androidx.room.ColumnInfo
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.timeleaf.domain.model.EffectiveEventReminder
 import com.timeleaf.domain.model.EventReminderRule
 import com.timeleaf.domain.model.PersonalReminderOverride
 import java.time.Instant
 
-@Entity(tableName = "events")
+@Entity(tableName = "events", indices = [Index("startAt"), Index("calendarId")])
 data class EventEntity(
     @PrimaryKey val id: String,
     val calendarId: String,

@@ -6,7 +6,6 @@ import com.timeleaf.ui.Screen
 import com.timeleaf.ui.widgets.QuickAddWidget
 import java.net.URI
 import java.net.URLDecoder
-import java.net.URLEncoder
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
@@ -50,7 +49,7 @@ internal fun resolvedInvitationOutcome(notification: Notification): String? {
 internal sealed interface RouteDecision {
     /** Navigate to [route]. Notification targets open above the Inbox ([viaInbox]). */
     data class Open(
-        val route: String,
+        val route: Screen,
         val viaInbox: Boolean,
         val reminderTarget: ReminderTarget? = null,
     ) : RouteDecision
@@ -83,7 +82,7 @@ internal object NotificationRouter {
         if (link.localReminder) return localReminder(link, currentUserId)
         if (link.notificationId != null) return systemNotification(link, link.notificationId, currentUserId)
         if (link.action == QuickAddWidget.ACTION_QUICK_ADD) {
-            return RouteDecision.Open("calendar?date=$today&create=true", viaInbox = false)
+            return RouteDecision.Open(Screen.CalendarDate(date = today.toString(), create = true), viaInbox = false)
         }
         link.legacyEventId?.takeIf(::isSafeId)?.let {
             return RouteDecision.Open(eventDetail(it, fromNotification = true), viaInbox = true)
@@ -101,32 +100,35 @@ internal object NotificationRouter {
         if (notification.targetUnavailable) return unavailable
         if (!isUuid(owner) || !isUuid(notification.id)) return unavailable
         val targetId = notification.targetId?.takeIf(::isUuid) ?: return unavailable
-        val read = listOf("notificationId" to notification.id, "notificationOwner" to owner)
-        val route = when (notification.targetType) {
+        val route: Screen = when (notification.targetType) {
             TARGET_EVENT -> {
                 if (notification.eventId != targetId) return unavailable
                 val occurrence = notification.occurrenceStart?.let { raw ->
                     runCatching { Instant.ofEpochMilli(raw).toString() }.getOrNull() ?: return unavailable
                 }
-                route("event_detail/$targetId", read + ("occurrenceStart" to occurrence))
+                Screen.EventDetail(
+                    eventId = targetId,
+                    notificationId = notification.id,
+                    notificationOwner = owner,
+                    occurrenceStart = occurrence,
+                )
             }
-            TARGET_TASK -> route("task/$targetId", read)
+            TARGET_TASK -> Screen.Task(targetId, notificationId = notification.id, notificationOwner = owner)
             TARGET_CALENDAR -> when (type) {
                 NotificationType.CALENDAR_INVITE -> {
                     if (notification.invitationOutcome != INVITATION_PENDING) return unavailable
                     val inviteId = notification.inviteId?.takeIf(::isUuid) ?: return unavailable
-                    route(
-                        Screen.Calendars.route,
-                        read + listOf(
-                            "notificationInvite" to inviteId,
-                            "notificationCalendar" to targetId,
-                            // The Inbox is always beneath a notification target.
-                            "fromInbox" to "true",
-                        ),
+                    Screen.Calendars(
+                        notificationId = notification.id,
+                        notificationOwner = owner,
+                        notificationInvite = inviteId,
+                        notificationCalendar = targetId,
+                        // The Inbox is always beneath a notification target.
+                        fromInbox = true,
                     )
                 }
                 NotificationType.EVENT_UPDATE, NotificationType.CALENDAR_MEMBERSHIP ->
-                    route("calendar_detail/$targetId", read)
+                    Screen.CalendarDetail(targetId, notificationId = notification.id, notificationOwner = owner)
                 else -> return unavailable
             }
             else -> return unavailable
@@ -139,13 +141,11 @@ internal object NotificationRouter {
         occurrenceStart: String? = null,
         widgetDate: String? = null,
         fromNotification: Boolean = false,
-    ): String = route(
-        "event_detail/$eventId",
-        listOf(
-            "occurrenceStart" to occurrenceStart,
-            "widgetDate" to widgetDate,
-            "fromNotification" to "true".takeIf { fromNotification },
-        ),
+    ): Screen.EventDetail = Screen.EventDetail(
+        eventId = eventId,
+        occurrenceStart = occurrenceStart,
+        widgetDate = widgetDate,
+        fromNotification = fromNotification,
     )
 
     fun isIsoDate(value: String): Boolean = runCatching {
@@ -159,13 +159,13 @@ internal object NotificationRouter {
         }
         val targetType = link.targetType ?: return unavailable
         val targetId = link.targetId?.takeIf(::isSafeId) ?: return unavailable
-        val route = when (targetType) {
+        val route: Screen = when (targetType) {
             TARGET_EVENT -> eventDetail(
                 targetId,
                 occurrenceStart = link.occurrenceStart?.takeIf(::isIsoInstant),
                 fromNotification = true,
             )
-            TARGET_TASK -> route("task/$targetId", listOf("fromNotification" to "true"))
+            TARGET_TASK -> Screen.Task(targetId, fromNotification = true)
             else -> return unavailable
         }
         return RouteDecision.Open(route, viaInbox = true, reminderTarget = ReminderTarget(targetType, targetId))
@@ -211,13 +211,13 @@ internal object NotificationRouter {
         val query = uri.rawQuery.orEmpty().split('&').filter { it.isNotEmpty() }.associate {
             decode(it.substringBefore('=')) to decode(it.substringAfter('=', ""))
         }
-        val route = when (uri.host) {
-            "tasks" -> Screen.Tasks.route
-            "calendar" -> calendar(query) ?: Screen.Calendar.route
-            "task" -> firstSegment?.takeIf(::isSafeId)?.let { "task/$it" }
+        val route: Screen = when (uri.host) {
+            "tasks" -> Screen.Tasks
+            "calendar" -> calendar(query) ?: Screen.Calendar
+            "task" -> firstSegment?.takeIf(::isSafeId)?.let { Screen.Task(it) }
             "event" -> firstSegment?.takeIf(::isSafeId)?.let { eventId ->
                 if (query["details"] != "true") {
-                    "event/$eventId"
+                    Screen.CalendarEvent(eventId)
                 } else {
                     eventDetail(
                         eventId,
@@ -231,18 +231,11 @@ internal object NotificationRouter {
         return RouteDecision.Open(route, viaInbox = false)
     }
 
-    private fun calendar(query: Map<String, String>): String? {
+    private fun calendar(query: Map<String, String>): Screen.CalendarDate? {
         val date = query["date"]?.takeIf(::isIsoDate) ?: return null
         fun flag(name: String) = query[name] == "true"
-        return "calendar?date=$date&create=${flag("create")}&openDay=${flag("openDay")}&monthView=${flag("monthView")}"
+        return Screen.CalendarDate(date, create = flag("create"), openDay = flag("openDay"), monthView = flag("monthView"))
     }
-
-    private fun route(path: String, query: List<Pair<String, String?>>): String {
-        val encoded = query.mapNotNull { (name, value) -> value?.let { "$name=${encode(it)}" } }
-        return if (encoded.isEmpty()) path else "$path?${encoded.joinToString("&")}"
-    }
-
-    private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 
     private fun decode(value: String): String =
         runCatching { URLDecoder.decode(value, "UTF-8") }.getOrDefault(value)
@@ -251,7 +244,7 @@ internal object NotificationRouter {
         Instant.parse(value) != null
     }.getOrDefault(false)
 
-    /** UUIDs or short slugs, maximum 64 characters; safe to place in a route path. */
+    /** UUIDs or short slugs, maximum 64 characters. */
     private fun isSafeId(value: String): Boolean =
         value.isNotEmpty() && value.length <= 64 && value.all { c ->
             c.isLetterOrDigit() || c == '-' || c == '_'

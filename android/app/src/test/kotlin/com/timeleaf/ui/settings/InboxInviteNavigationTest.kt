@@ -32,6 +32,7 @@ import com.timeleaf.data.repository.InviteRespondResult
 import com.timeleaf.data.repository.InvitesListResult
 import com.timeleaf.data.repository.InvitesRepository
 import com.timeleaf.ui.BottomNavigationBar
+import com.timeleaf.ui.screenType
 import com.timeleaf.ui.Screen
 import com.timeleaf.ui.theme.TimeLeafTheme
 import io.mockk.coEvery
@@ -66,13 +67,13 @@ class InboxInviteNavigationTest {
                 val controller = rememberNavController()
                 navigation = controller
                 val entry by controller.currentBackStackEntryAsState()
-                Scaffold(bottomBar = { BottomNavigationBar(controller, entry?.destination?.route) }) { padding ->
-                    NavHost(controller, startDestination = Screen.Calendar.route, modifier = Modifier.padding(padding)) {
-                        composable(Screen.Calendar.route) { Text("Calendar home") }
-                        composable(Screen.Notifications.route) {
-                            TextButton(onClick = { controller.navigate(Screen.Calendars.route) }) { Text("Open invitation") }
+                Scaffold(bottomBar = { BottomNavigationBar(controller, entry?.destination?.screenType()) }) { padding ->
+                    NavHost(controller, startDestination = Screen.Calendar, modifier = Modifier.padding(padding)) {
+                        composable<Screen.Calendar> { Text("Calendar home") }
+                        composable<Screen.Notifications> {
+                            TextButton(onClick = { controller.navigate(Screen.Calendars()) }) { Text("Open invitation") }
                         }
-                        composable(Screen.Calendars.route) {
+                        composable<Screen.Calendars> {
                             var invitationOpen by remember { mutableStateOf(true) }
                             Column {
                                 Text("Calendar settings")
@@ -80,7 +81,7 @@ class InboxInviteNavigationTest {
                                     InvitationSheet(onDismiss = { invitationOpen = false }) {
                                         InvitesContent(repository, onDone = {}, onAccepted = {
                                             completeNotificationInvite(it, invite.id, invite.calendarId) {
-                                                controller.popBackStack(Screen.Notifications.route, inclusive = false)
+                                                controller.popBackStack(Screen.Notifications, inclusive = false)
                                             }
                                         })
                                     }
@@ -102,7 +103,7 @@ class InboxInviteNavigationTest {
         compose.onNodeWithText(compose.activity.getString(R.string.notification_target_unavailable)).assertDoesNotExist()
         compose.onNode(hasText(compose.activity.getString(R.string.nav_inbox)) and hasClickAction()).assertIsSelected()
         compose.runOnIdle {
-            assertEquals(Screen.Notifications.route, navigation.currentDestination?.route)
+            assertEquals(Screen.Notifications::class, navigation.currentDestination?.screenType())
             assertTrue(navigation.popBackStack())
         }
         compose.onNodeWithText("Calendar home").assertIsDisplayed()
@@ -128,7 +129,7 @@ class InboxInviteNavigationTest {
         showFlow(listOf(invite), InviteRespondResult.Failure("FORBIDDEN"))
         compose.onNodeWithText(compose.activity.getString(R.string.invites_accept)).performClick()
         compose.onNodeWithText(compose.activity.getString(R.string.api_error_forbidden)).assertIsDisplayed()
-        compose.runOnIdle { assertEquals(Screen.Calendars.route, navigation.currentDestination?.route) }
+        compose.runOnIdle { assertEquals(Screen.Calendars::class, navigation.currentDestination?.screenType()) }
     }
 
     @Test
@@ -141,6 +142,6 @@ class InboxInviteNavigationTest {
         }
         compose.onNodeWithText("Calendar settings").assertIsDisplayed()
         compose.onNodeWithText("Family").assertDoesNotExist()
-        compose.runOnIdle { assertEquals(Screen.Calendars.route, navigation.currentDestination?.route) }
+        compose.runOnIdle { assertEquals(Screen.Calendars::class, navigation.currentDestination?.screenType()) }
     }
 }

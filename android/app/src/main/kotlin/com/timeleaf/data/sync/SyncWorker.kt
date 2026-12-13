@@ -18,6 +18,7 @@ import com.timeleaf.data.repository.SubtaskRepository
 import com.timeleaf.ui.widgets.AgendaWidget
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import kotlinx.coroutines.CancellationException
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 
@@ -58,6 +59,9 @@ class SyncWorker @AssistedInject constructor(
             }
 
             Result.success(workDataOf("synced_at" to Instant.now().toString()))
+        } catch (cancelled: CancellationException) {
+            // A stopped worker is rescheduled by WorkManager; it is not a failed attempt.
+            throw cancelled
         } catch (e: Exception) {
             if (runAttemptCount < 3) Result.retry() else Result.failure()
         }
@@ -70,20 +74,21 @@ class SyncWorker @AssistedInject constructor(
 
         /** One-time full reconciliation used by the manual "Sync Now" action.
          *  force = true resets the cursor so server-side deletions that were
-         *  missed by earlier incremental pulls are applied locally. */
+         *  missed by earlier incremental pulls are applied locally. It waits for a
+         *  connection instead of using up its attempts while offline. */
         fun forceRequest(): OneTimeWorkRequest =
             OneTimeWorkRequestBuilder<SyncWorker>()
                 .setInputData(workDataOf(KEY_FORCE to true))
+                .setConstraints(connected())
                 .addTag(TAG)
                 .build()
 
+        private fun connected(): Constraints =
+            Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+
         fun periodicRequest(): PeriodicWorkRequest {
             return PeriodicWorkRequestBuilder<SyncWorker>(15, TimeUnit.MINUTES)
-                .setConstraints(
-                    Constraints.Builder()
-                        .setRequiredNetworkType(NetworkType.CONNECTED)
-                        .build()
-                )
+                .setConstraints(connected())
                 .addTag(TAG)
                 .build()
         }

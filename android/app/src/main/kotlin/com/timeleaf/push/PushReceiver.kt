@@ -47,8 +47,10 @@ class PushReceiver : MessagingReceiver() {
         scope.launch {
             try {
                 val currentUserId = SessionStore.userId(context)
-                val ownerUserId = parsed.ownerUserId ?: currentUserId
-                if (currentUserId == null || ownerUserId != currentUserId) return@launch
+                // The backend tags every push with its account; an untagged one cannot be
+                // attributed and must not land in whichever account is signed in.
+                val ownerUserId = parsed.ownerUserId ?: return@launch
+                if (ownerUserId != currentUserId) return@launch
                 val entity = PushPayload.toEntity(parsed).copy(ownerUserId = ownerUserId)
                 try {
                     notificationDao.insertIfAbsent(entity)
@@ -66,12 +68,10 @@ class PushReceiver : MessagingReceiver() {
                 val targetType = parsed.targetType
                 val targetId = parsed.targetId
                 val triggerAt = parsed.reminderTriggerAt
-                if (targetType != null && targetId != null && triggerAt != null &&
-                    !notifier.claimReminder(targetType, targetId, triggerAt)
-                ) {
-                    return@launch
-                }
-                notifier.post(notification)
+                val claimed = targetType != null && targetId != null && triggerAt != null
+                if (claimed && !notifier.claimReminder(targetType, targetId, triggerAt)) return@launch
+                val shown = notifier.post(notification)
+                if (!shown && claimed) notifier.releaseReminder(targetType, targetId, triggerAt)
             } catch (err: Throwable) {
                 logError("onMessage processing failed", err)
             } finally {

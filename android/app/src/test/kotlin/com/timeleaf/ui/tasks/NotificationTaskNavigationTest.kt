@@ -30,6 +30,7 @@ import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.TaskPriority
 import com.timeleaf.domain.model.TaskStatus
 import com.timeleaf.ui.Screen
+import com.timeleaf.ui.screenType
 import com.timeleaf.ui.UiEntryPoint
 import com.timeleaf.ui.finishNotificationTaskNavigation
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
@@ -124,14 +125,14 @@ class NotificationTaskNavigationTest {
                 CompositionLocalProvider(LocalUnsavedChangesGuard provides guard) {
                     val controller = rememberNavController()
                     navigation = controller
-                    NavHost(controller, startDestination = Screen.Calendar.route) {
-                        composable(Screen.Calendar.route) { Text("Calendar root") }
-                        composable(Screen.Notifications.route) {
-                            TextButton(onClick = { controller.navigate("task/${task.id}") }) {
+                    NavHost(controller, startDestination = Screen.Calendar) {
+                        composable<Screen.Calendar> { Text("Calendar root") }
+                        composable<Screen.Notifications> {
+                            TextButton(onClick = { controller.navigate(Screen.Task(task.id)) }) {
                                 Text("Open notification task")
                             }
                         }
-                        composable("task/{taskId}") {
+                        composable<Screen.Task> {
                             var visible by remember { mutableStateOf(true) }
                             val finish = {
                                 finishTaskEditor(
@@ -161,9 +162,9 @@ class NotificationTaskNavigationTest {
         }
         compose.runOnIdle {
             if (fromNotification) {
-                navigation.navigate(Screen.Notifications.route)
+                navigation.navigate(Screen.Notifications)
             } else {
-                navigation.navigate("task/${task.id}")
+                navigation.navigate(Screen.Task(task.id))
             }
         }
         if (fromNotification) {
@@ -195,7 +196,7 @@ class NotificationTaskNavigationTest {
 
         compose.onNodeWithText("Changed notification task").assertIsDisplayed()
         compose.runOnIdle {
-            assertEquals("task/{taskId}", navigation.currentDestination?.route)
+            assertEquals(Screen.Task::class, navigation.currentDestination?.screenType())
         }
 
         compose.onNodeWithText("Cancel").performClick()
@@ -222,7 +223,7 @@ class NotificationTaskNavigationTest {
 
         compose.onNodeWithText("Task board").assertIsDisplayed()
         compose.runOnIdle {
-            assertEquals("task/{taskId}", navigation.currentDestination?.route)
+            assertEquals(Screen.Task::class, navigation.currentDestination?.screenType())
         }
     }
 
@@ -230,7 +231,7 @@ class NotificationTaskNavigationTest {
         compose.onNodeWithText("Open notification task").assertIsDisplayed()
         compose.onNodeWithText("Task board").assertDoesNotExist()
         compose.runOnIdle {
-            assertEquals(Screen.Notifications.route, navigation.currentDestination?.route)
+            assertEquals(Screen.Notifications::class, navigation.currentDestination?.screenType())
         }
     }
 }

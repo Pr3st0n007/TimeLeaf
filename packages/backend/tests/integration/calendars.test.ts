@@ -43,6 +43,28 @@ describe('Calendars', () => {
     expect(body.data.length).toBeGreaterThan(0);
   });
 
+  it('returns the original calendar when a create is retried with the same client_request_id', async () => {
+    const user = await createTestUser();
+    const other = await createTestUser();
+    const headers = { authorization: `Bearer ${await loginAndGetToken(app, user.username, user.password)}` };
+    const otherHeaders = { authorization: `Bearer ${await loginAndGetToken(app, other.username, other.password)}` };
+    const payload = { client_request_id: '5b0f5f0e-6f0c-4c58-9a3b-2f3d6f1d8a11', name: 'Offline calendar' };
+
+    const first = await app.inject({ method: 'POST', url: '/api/v1/calendars', headers, payload });
+    const retry = await app.inject({ method: 'POST', url: '/api/v1/calendars', headers, payload });
+    const foreign = await app.inject({ method: 'POST', url: '/api/v1/calendars', headers: otherHeaders, payload });
+
+    expect(first.statusCode).toBe(201);
+    expect(retry.statusCode).toBe(201);
+    expect(retry.json().data.id).toBe(first.json().data.id);
+    // The key is scoped to its user: another account gets its own calendar.
+    expect(foreign.statusCode).toBe(201);
+    expect(foreign.json().data.id).not.toBe(first.json().data.id);
+
+    const list = await app.inject({ method: 'GET', url: '/api/v1/calendars', headers });
+    expect(list.json().data.filter((c: { name: string }) => c.name === 'Offline calendar')).toHaveLength(1);
+  });
+
   it('defaults group invitations to Reader and grants event writes only after Editor promotion', async () => {
     const admin = await createTestUser({ username: 'group_admin' });
     const reader = await createTestUser({ username: 'group_reader' });
