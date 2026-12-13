@@ -212,6 +212,12 @@ ALTER TABLE calendars DROP COLUMN IF EXISTS timezone;
 ALTER TABLE calendars ADD COLUMN IF NOT EXISTS personal_user_id UUID REFERENCES users(id) ON DELETE CASCADE;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_calendars_personal_user_id
   ON calendars(personal_user_id) WHERE personal_user_id IS NOT NULL;
+-- Retry-safe creates from offline clients.
+ALTER TABLE calendars ADD COLUMN IF NOT EXISTS created_by UUID REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE calendars ADD COLUMN IF NOT EXISTS client_request_id UUID;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_calendars_created_by_client_request
+  ON calendars (created_by, client_request_id)
+  WHERE client_request_id IS NOT NULL;
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS default_event_calendar_id UUID;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS default_task_calendar_id UUID;

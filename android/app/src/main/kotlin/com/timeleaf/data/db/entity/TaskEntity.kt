@@ -1,10 +1,11 @@
 package com.timeleaf.data.db.entity
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import java.time.Instant
 
-@Entity(tableName = "tasks")
+@Entity(tableName = "tasks", indices = [Index("calendarId"), Index("dueDate")])
 data class TaskEntity(
     @PrimaryKey val id: String,
     val calendarId: String,

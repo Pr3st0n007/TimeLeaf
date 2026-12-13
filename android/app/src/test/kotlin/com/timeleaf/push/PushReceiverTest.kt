@@ -193,6 +193,8 @@ class PushReceiverTest {
         val ctx: Context = ApplicationProvider.getApplicationContext()
         val eventId = "10000000-0000-4000-8000-000000000021"
         val trigger = java.time.Instant.parse("2026-11-17T09:25:00Z")
+        org.robolectric.Shadows.shadowOf(ctx as android.app.Application)
+            .grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         SystemNotifier(ctx).postLocalReminder(
             targetType = "event",
             targetId = eventId,
@@ -208,6 +210,13 @@ class PushReceiverTest {
                "account:$USER_ID","type:reminder","target:event","event:$eventId",
                "occurrence:2026-11-17T09:30:00.000Z","trigger:2026-11-17T09:25:00.000Z"]}""",
         )
+
+        assertTrue(posted.isEmpty())
+    }
+
+    @Test
+    fun `push without an account tag is dropped`() {
+        val posted = deliver("""{"title":"Hello","message":"World","tags":["type:new_event"]}""")
 
         assertTrue(posted.isEmpty())
     }
@@ -269,6 +278,7 @@ private class FakeNotificationDao : NotificationDao {
     override suspend fun getUnreadReminders(ownerUserId: String, targetType: String, targetId: String): List<NotificationEntity> = emptyList()
     override suspend fun upsertAll(items: List<NotificationEntity>) { upserts += items }
     override suspend fun upsert(item: NotificationEntity) { upserts += item }
+    override suspend fun pruneRead(ownerUserId: String, keep: Int) {}
     override suspend fun insertIfAbsent(item: NotificationEntity): Long = synchronized(upserts) {
         if (upserts.any { it.id == item.id && it.ownerUserId == item.ownerUserId }) -1L
         else {

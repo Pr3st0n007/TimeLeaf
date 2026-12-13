@@ -9,6 +9,7 @@ import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.notifications.SystemNotifier
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -59,14 +60,16 @@ class NotificationRepository @Inject constructor(
 
     suspend fun resolveForIntent(id: String, ownerUserId: String): Notification? {
         if (SessionStore.userId(context) != ownerUserId) return null
-        runCatching { sync() }
+        // The tap must not hang on a slow connection; the cached entry is the fallback.
+        withTimeoutOrNull(INTENT_REFRESH_TIMEOUT_MS) { runCatching { sync() } }
         if (SessionStore.userId(context) != ownerUserId) return null
         return dao.getById(id, ownerUserId)?.toDomain()
     }
 
     /**
-     * Pulls the latest notifications from the server and upserts them into the
-     * local store. Returns the number of notifications received from the server.
+     * Pulls the newest notifications (at most [MAX_SYNCED]) from the server and upserts
+     * them into the local store; older read entries are dropped locally. Returns the
+     * number of notifications received from the server.
      * Throws on network error so the caller can surface it.
      */
     suspend fun sync(): Int {
@@ -79,8 +82,9 @@ class NotificationRepository @Inject constructor(
             val page = response.data ?: error("Notification response was empty")
             dtos += page.items.filter { it.userId == ownerUserId }
             cursor = page.nextCursor
-        } while (cursor != null)
+        } while (cursor != null && dtos.size < MAX_SYNCED)
         upsertRemote(dtos, ownerUserId)
+        dao.pruneRead(ownerUserId, keep = MAX_SYNCED)
         flushPendingReads()
         return dtos.size
     }
@@ -260,6 +264,9 @@ class NotificationRepository @Inject constructor(
         runCatching { Instant.parse(value).toEpochMilli() }.getOrNull()
 
     private companion object {
+        const val INTENT_REFRESH_TIMEOUT_MS = 5_000L
         const val LATEST_PAGE_SIZE = 20
+        /** Inbox entries kept on the device; the server keeps the full history. */
+        const val MAX_SYNCED = 500
     }
 }

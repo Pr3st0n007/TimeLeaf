@@ -18,10 +18,15 @@ import com.timeleaf.util.RecurrenceRule
 import retrofit2.HttpException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.time.Instant
 import java.util.UUID
 import java.io.IOException
@@ -60,6 +65,8 @@ data class EventDraft(
 enum class EventDeleteResult { SERVER_CONFIRMED, PENDING_SYNC }
 class EventTargetDeletedException : RuntimeException()
 data class EventParticipantSelection(val participantIds: Set<String>, val optionalParticipantIds: Set<String>)
+private const val MAX_PARALLEL_REFRESH_REQUESTS = 4
+
 data class EventRangeRefreshResult(val refreshedCalendarIds: Set<String>, val failedCalendarIds: Set<String>)
 data class PeopleEventsResult(val events: List<Event>, val isCached: Boolean)
 
@@ -141,68 +148,80 @@ class EventRepository @Inject constructor(
      */
     suspend fun refresh(calendarIds: List<String>, from: Instant, to: Instant): EventRangeRefreshResult {
         if (calendarIds.isEmpty()) return EventRangeRefreshResult(emptySet(), emptySet())
-        val refreshed = mutableSetOf<String>()
-        val failed = mutableSetOf<String>()
         val now = Instant.now()
-        val fromStr = from.toString()
-        val toStr = to.toString()
-        for (calendarId in calendarIds) {
-            val response = try {
-                api.getEvents(calendarId, fromStr, toStr)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                android.util.Log.e("EventRepository", "Failed to fetch events for calendar $calendarId", e)
-                failed += calendarId
-                continue
-            }
-            if (response.error != null) {
-                android.util.Log.e("EventRepository", "Failed to fetch events for calendar $calendarId: ${response.error.message}")
-                failed += calendarId
-                continue
-            }
-            val responseEvents = response.data
-            if (responseEvents == null) {
-                android.util.Log.e("EventRepository", "Failed to fetch events for calendar $calendarId: response data missing")
-                failed += calendarId
-                continue
-            }
-            var complete = true
-            for (row in responseEvents.distinctBy { it.id }) {
-                // List rows are occurrences, not series masters. Their dates cannot be used as DTSTART.
-                val dto = if (row.recurrenceRule.isNullOrBlank()) {
-                    row
-                } else {
-                    val master = try {
-                        val result = api.getEvent(row.id)
-                        result.data.takeIf { result.error == null }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        null
-                    }
-                    if (master == null || master.id != row.id || master.calendarId != calendarId) {
-                        complete = false
-                        continue
-                    }
-                    master
-                }
-                val entity = dto.toEntity(syncedAt = now)
-                if (entity.canEdit) eventDao.upsertRemoteIfClean(entity)
-                else eventDao.upsert(entity)
-            }
-
-            // Reconcile remote deletions: drop local non-recurring, non-dirty
-            // events in this window that the server no longer returns.
-            val serverIds = responseEvents.mapTo(HashSet()) { it.id }
-            val staleIds = eventDao.getReconcilableIdsInRange(calendarId, from, to, now)
-                .filter { it !in serverIds }
-            if (staleIds.isNotEmpty()) {
-                eventDao.deleteCleanByIds(staleIds, now)
-            }
-            if (complete) refreshed += calendarId else failed += calendarId
+        // Calendars and their series masters are fetched concurrently, bounded across the whole refresh.
+        val requests = Semaphore(MAX_PARALLEL_REFRESH_REQUESTS)
+        val results = coroutineScope {
+            calendarIds.distinct()
+                .map { calendarId -> async { calendarId to refreshCalendar(calendarId, from, to, now, requests) } }
+                .awaitAll()
         }
-        return EventRangeRefreshResult(refreshed, failed)
+        return EventRangeRefreshResult(
+            refreshedCalendarIds = results.filter { it.second }.mapTo(mutableSetOf()) { it.first },
+            failedCalendarIds = results.filterNot { it.second }.mapTo(mutableSetOf()) { it.first },
+        )
+    }
+
+    /** Refreshes one calendar's window; false when the calendar or one of its series could not be fetched. */
+    private suspend fun refreshCalendar(
+        calendarId: String,
+        from: Instant,
+        to: Instant,
+        now: Instant,
+        requests: Semaphore,
+    ): Boolean {
+        val response = try {
+            requests.withPermit { api.getEvents(calendarId, from.toString(), to.toString()) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.e("EventRepository", "Failed to fetch events for calendar $calendarId", e)
+            return false
+        }
+        if (response.error != null) {
+            android.util.Log.e("EventRepository", "Failed to fetch events for calendar $calendarId: ${response.error.message}")
+            return false
+        }
+        val responseEvents = response.data
+        if (responseEvents == null) {
+            android.util.Log.e("EventRepository", "Failed to fetch events for calendar $calendarId: response data missing")
+            return false
+        }
+        val dtos = coroutineScope {
+            responseEvents.distinctBy { it.id }.map { row ->
+                async {
+                    // List rows are occurrences, not series masters. Their dates cannot be used as DTSTART.
+                    if (row.recurrenceRule.isNullOrBlank()) {
+                        row
+                    } else {
+                        val master = try {
+                            val result = requests.withPermit { api.getEvent(row.id) }
+                            result.data.takeIf { result.error == null }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            null
+                        }
+                        master?.takeIf { it.id == row.id && it.calendarId == calendarId }
+                    }
+                }
+            }.awaitAll()
+        }
+        for (dto in dtos.filterNotNull()) {
+            val entity = dto.toEntity(syncedAt = now)
+            if (entity.canEdit) eventDao.upsertRemoteIfClean(entity)
+            else eventDao.upsert(entity)
+        }
+
+        // Reconcile remote deletions: drop local non-recurring, non-dirty
+        // events in this window that the server no longer returns.
+        val serverIds = responseEvents.mapTo(HashSet()) { it.id }
+        val staleIds = eventDao.getReconcilableIdsInRange(calendarId, from, to, now)
+            .filter { it !in serverIds }
+        if (staleIds.isNotEmpty()) {
+            eventDao.deleteCleanByIds(staleIds, now)
+        }
+        return dtos.none { it == null }
     }
 
     /**

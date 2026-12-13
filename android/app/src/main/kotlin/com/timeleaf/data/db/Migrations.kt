@@ -460,3 +460,13 @@ val MIGRATION_21_22: Migration = object : Migration(21, 22) {
         db.execSQL("ALTER TABLE events ADD COLUMN effectiveReminder TEXT")
     }
 }
+
+/** Indices for the calendar range query, per-calendar lookups and due-date queries. */
+val MIGRATION_22_23: Migration = object : Migration(22, 23) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_events_startAt ON events(startAt)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_events_calendarId ON events(calendarId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_tasks_calendarId ON tasks(calendarId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_tasks_dueDate ON tasks(dueDate)")
+    }
+}

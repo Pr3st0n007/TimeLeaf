@@ -44,7 +44,7 @@ import com.timeleaf.data.db.entity.TaskEntity
         CachedEventPermissionEntity::class,
         PendingAttendeeMutationEntity::class,
     ],
-    version = 22,
+    version = 23,
     exportSchema = false
 )
 @TypeConverters(Converters::class)

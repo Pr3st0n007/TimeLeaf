@@ -732,6 +732,7 @@ internal fun EventDetailContent(
         mutableStateOf(visibleNote?.note.orEmpty())
     }
     val noteDraft = privateNoteDraft ?: localNoteDraft
+    val sortedComments = remember(comments) { comments.sortedBy { it.createdAt } }
     EventCommentScrollEffects(
         listState = listState,
         inputOpenedRevision = commentInputOpenedRevision,
@@ -804,7 +805,7 @@ internal fun EventDetailContent(
             if (comments.isEmpty() && !loading) item("comments_empty") {
                 Text(stringResource(R.string.comment_empty), color = TextMid)
             }
-            items(comments.sortedBy { it.createdAt }, key = { "comment-${it.id}" }) { comment ->
+            items(sortedComments, key = { "comment-${it.id}" }) { comment ->
                 LaunchedEffect(comment.id) { onLoadCommentReactions(comment.id) }
                 val reactionVisibility = remember(comment.id) { BringIntoViewRequester() }
                 val revealScope = rememberCoroutineScope()

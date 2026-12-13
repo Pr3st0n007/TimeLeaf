@@ -60,7 +60,13 @@ export async function findCalendarById(id: string): Promise<DbCalendar | null> {
   return rows[0] ?? null;
 }
 
+/**
+ * Inserts a calendar. With a client_request_id, a replay by the same user returns
+ * the originally created calendar (created = false) instead of a duplicate.
+ */
 export async function createCalendar(params: {
+  created_by: string;
+  client_request_id?: string;
   owner_id: string | null;
   group_id?: string;
   default_visibility?: string;
@@ -72,22 +78,32 @@ export async function createCalendar(params: {
   default_event_start_hour: number;
   default_event_assignment: 'creator' | 'all' | 'none';
   default_task_assignment: 'creator' | 'all' | 'none';
-}): Promise<DbCalendar> {
+}): Promise<{ calendar: DbCalendar; created: boolean }> {
   const sql = getDb();
   const rows = await sql<DbCalendar[]>`
     INSERT INTO calendars (
       owner_id, group_id, default_visibility, name, color, description, is_default,
       default_event_duration_minutes, default_event_start_hour,
-      default_event_assignment, default_task_assignment
+      default_event_assignment, default_task_assignment, created_by, client_request_id
     )
     VALUES (
       ${params.owner_id}, ${params.group_id ?? null}, ${params.default_visibility ?? 'full'}, ${params.name}, ${params.color}, ${params.description ?? null}, ${params.is_default},
       ${params.default_event_duration_minutes}, ${params.default_event_start_hour},
-      ${params.default_event_assignment}, ${params.default_task_assignment}
+      ${params.default_event_assignment}, ${params.default_task_assignment},
+      ${params.created_by}, ${params.client_request_id ?? null}
     )
+    ON CONFLICT (created_by, client_request_id) WHERE client_request_id IS NOT NULL DO NOTHING
     RETURNING *
   `;
-  return rows[0];
+  if (rows[0]) return { calendar: rows[0], created: true };
+  if (!params.client_request_id) throw new Error('Calendar insert returned no row');
+
+  const [calendar] = await sql<DbCalendar[]>`
+    SELECT * FROM calendars
+    WHERE created_by = ${params.created_by} AND client_request_id = ${params.client_request_id}
+  `;
+  if (!calendar) throw new Error('Idempotent calendar insert could not find the existing calendar');
+  return { calendar, created: false };
 }
 
 export async function addCalendarMember(params: {

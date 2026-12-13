@@ -492,6 +492,14 @@ private class FakeNotificationDao : NotificationDao {
     override suspend fun upsert(item: NotificationEntity) {
         storage[item.id] = item; refreshFlows()
     }
+    override suspend fun pruneRead(ownerUserId: String, keep: Int) {
+        val newest = storage.values.filter { it.ownerUserId == ownerUserId }
+            .sortedByDescending { it.createdAt }.take(keep).map { it.id }.toSet()
+        storage.values.removeAll {
+            it.ownerUserId == ownerUserId && it.readAt != null && !it.isDirty && it.id !in newest
+        }
+        refreshFlows()
+    }
     override suspend fun insertIfAbsent(item: NotificationEntity): Long {
         if (storage.containsKey(item.id)) return -1L
         storage[item.id] = item

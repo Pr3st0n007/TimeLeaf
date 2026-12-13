@@ -19,6 +19,7 @@ export async function getCalendar(id: string, userId: string) {
 }
 
 export async function createCalendar(userId: string, params: {
+  client_request_id?: string;
   owner_id?: string;
   group_id?: string;
   default_visibility?: string;
@@ -33,7 +34,9 @@ export async function createCalendar(userId: string, params: {
 }) {
   if (params.group_id) await assertGroup(userId, params.group_id, true);
   else await assertManage(userId, params.owner_id ?? userId);
-  const calendar = await repo.createCalendar({
+  const { calendar, created } = await repo.createCalendar({
+    created_by: userId,
+    client_request_id: params.client_request_id,
     owner_id: params.group_id ? null : params.owner_id ?? userId,
     group_id: params.group_id,
     default_visibility: params.default_visibility,
@@ -46,6 +49,11 @@ export async function createCalendar(userId: string, params: {
     default_event_assignment: params.default_event_assignment ?? 'all',
     default_task_assignment: params.default_task_assignment ?? 'all',
   });
+  // A retried create returns the original calendar; its membership already exists.
+  if (!created) {
+    if (calendar.deleted_at) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Calendar not found', 404);
+    return calendar;
+  }
   if (!params.group_id && (!params.owner_id || params.owner_id === userId)) await repo.addCalendarMember({
     calendar_id: calendar.id,
     user_id: userId,

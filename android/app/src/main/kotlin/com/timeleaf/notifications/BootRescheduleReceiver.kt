@@ -11,8 +11,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /**
- * Re-arms reminders after the device finishes booting (or the app is
- * upgraded). Alarms set via [android.app.AlarmManager] do not survive a
+ * Re-arms reminders after the device finishes booting, the app is
+ * upgraded, or the device time or time zone changes. Alarms set via [android.app.AlarmManager] do not survive a
  * reboot, so without this receiver every scheduled reminder would be lost
  * until the user next opens the app.
  *
@@ -50,6 +50,9 @@ class BootRescheduleReceiver : BroadcastReceiver() {
             "android.intent.action.QUICKBOOT_POWERON",
             // Android 12+: re-arm so reminders switch between exact and inexact alarms.
             "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED",
+            // All-day and local-time reminders move when the clock or zone changes.
+            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED,
         )
     }
 }
